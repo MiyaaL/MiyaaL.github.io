@@ -55,9 +55,9 @@ const waitForRender = () => new Promise((resolve) => setTimeout(resolve, 50));
   window.document.querySelector(`[data-session-id="${source.id}"]`).click();
   const drawer = window.document.querySelector("[data-plan-drawer]");
   assert.strictEqual(drawer.hidden, false);
-  assert(drawer.querySelector("[data-defer-sessions]"), "a skipped workout should offer plan deferral");
+  assert(drawer.querySelector("[data-adjust-schedule]"), "a skipped workout should offer whole-plan adjustment");
   drawer.querySelector("[data-move-date]").value = "2026-09-22";
-  drawer.querySelector("[data-defer-sessions]").click();
+  drawer.querySelector("[data-adjust-schedule]").click();
 
   const confirm = window.document.querySelector("[data-plan-move-confirm]");
   assert.strictEqual(confirm.open, true);
@@ -74,7 +74,7 @@ const waitForRender = () => new Promise((resolve) => setTimeout(resolve, 50));
   assert.strictEqual(generated.sessions.find((session) => session.id === next.id).date, "2026-09-23");
   assert.strictEqual(generated.sessions.find((session) => session.id === source.id).status, "planned");
   assert.strictEqual(Object.prototype.hasOwnProperty.call(stored.state.logs, source.id), false);
-  assert.strictEqual(stored.state.activeCycle.scheduleDeferrals.length, 1);
+  assert.strictEqual(stored.state.activeCycle.scheduleAdjustments.length, 1);
   const publicRecord = await memory.loadPublic();
   assert.strictEqual(
     publicRecord.record.snapshot.sessions.find((session) => session.id === source.id).date,
