@@ -177,6 +177,25 @@ test("the published health grade and availability win over the page's own rules"
   assert.equal(health.datasets[1].collected, false, "available: false shows as not collected");
 });
 
+test("a report is stale two weekdays after it was generated, or at its stated time", () => {
+  // Generated Friday 2026-11-27 16:31 Beijing: stale from Tuesday 12-01 18:00 Beijing (10:00 UTC).
+  const friday = core.normalizeDataHealth({ generated_at: "2026-11-27T16:31:00+08:00" });
+  assert.equal(core.staleAt(friday).toISOString(), "2026-12-01T10:00:00.000Z");
+  const stated = core.normalizeDataHealth({ generated_at: "2026-11-27T16:31:00+08:00", stale_after: "2026-11-30T18:00:00+08:00" });
+  assert.equal(core.staleAt(stated).toISOString(), "2026-11-30T10:00:00.000Z");
+  assert.equal(core.staleAt(core.normalizeDataHealth({})), null);
+});
+
+test("a stale report shows a critical alert first", async () => {
+  const old = sampleHealth({ generated_at: "2026-01-02T16:31:00+08:00" });
+  const page = await loadPage(fakeClient([{ uploaded_at: "2026-01-02T08:32:00Z", payload: old }]),
+    "https://miyaal.github.io/quant/#data");
+  const first = page.$$("[data-quant-alerts] li")[0].textContent;
+  assert.match(first, /Critical/);
+  assert.match(first, /Report is stale/);
+  assert.match(first, /minute scheduler/);
+});
+
 test("data-health helpers: levels, bytes and the coverage axis", () => {
   const health = core.normalizeDataHealth(sampleHealth());
   const rows = health.datasets[0].symbols;

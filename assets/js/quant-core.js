@@ -408,6 +408,7 @@
     }).sort(function (a, b) { return LEVELS.indexOf(b.level) - LEVELS.indexOf(a.level); });
     return {
       generatedAt: text(source.generated_at),
+      staleAfter: text(source.stale_after),
       calendarSource: text(calendar.source),
       lastSession: isDate(calendar.last_session) ? calendar.last_session : null,
       datasets: datasets,
@@ -442,6 +443,24 @@
     if (row.lastStatus === "failed") return "critical";
     if ((row.sessionsBehind || 0) > 0 || (row.missingCount || 0) > 0 || row.problems.length) return "warning";
     return "ok";
+  }
+
+  // When an uploaded report should be considered stale. The publisher may say so
+  // (`stale_after`); otherwise allow two weekdays after it was generated, ending at
+  // 18:00 exchange time (UTC+8, which has no daylight saving).
+  function staleAt(health, uploadedAt) {
+    var stated = health.staleAfter ? new Date(health.staleAfter) : null;
+    if (stated && !Number.isNaN(stated.getTime())) return stated;
+    var base = new Date(health.generatedAt || uploadedAt || "");
+    if (Number.isNaN(base.getTime())) return null;
+    var local = new Date(base.getTime() + 8 * 3600 * 1000);  // exchange wall clock as UTC fields
+    var day = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
+    var weekdays = 0;
+    while (weekdays < 2) {
+      day.setUTCDate(day.getUTCDate() + 1);
+      if (day.getUTCDay() !== 0 && day.getUTCDay() !== 6) weekdays += 1;
+    }
+    return new Date(day.getTime() + (18 - 8) * 3600 * 1000);  // 18:00 exchange time, as UTC
   }
 
   function formatBytes(value) {
@@ -498,6 +517,7 @@
     monthCells: monthCells,
     normalizeDataHealth: normalizeDataHealth,
     symbolLevel: symbolLevel,
+    staleAt: staleAt,
     formatBytes: formatBytes,
     coverageModel: coverageModel,
     escapeXml: escapeXml
