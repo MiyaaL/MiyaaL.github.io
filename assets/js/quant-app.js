@@ -559,6 +559,17 @@
       return;
     }
     var health = core.normalizeDataHealth(record.payload);
+    // A report that stopped refreshing means collection stopped: say so first.
+    var expires = core.staleAt(health, record.uploaded_at);
+    if (expires && Date.now() > expires.getTime()) {
+      health.alerts.unshift({
+        level: "critical",
+        dataset: "",
+        symbol: "",
+        message: "Report is stale: not refreshed since " + formatTimestamp(record.uploaded_at) +
+          ". Check that the minute scheduler is running."
+      });
+    }
     var storage = health.storage ? core.formatBytes(health.storage.bytes) + " in " + health.storage.files + " files" : "";
     dom.dataMeta.textContent = [
       health.lastSession && "Latest session " + health.lastSession,
