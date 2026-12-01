@@ -96,6 +96,73 @@
     }
   }
 
+  // An occasional meteor crosses the upper sky on the dark theme. One at a
+  // time, a long quiet gap between them, never while motion is reduced.
+  var METEOR_GAP = [18000, 42000];
+  var meteor = null;
+  var nextMeteorAt = 0;
+
+  function scheduleMeteor(time) {
+    nextMeteorAt = time + METEOR_GAP[0] + Math.random() * (METEOR_GAP[1] - METEOR_GAP[0]);
+  }
+
+  function launchMeteor(time) {
+    var leftward = Math.random() < 0.5;
+    var angle = (leftward ? Math.PI - 0.42 : 0.42) + (Math.random() - 0.5) * 0.24;
+    var speed = 0.5 + Math.random() * 0.28;
+    meteor = {
+      x: width * (leftward ? 0.45 + Math.random() * 0.5 : 0.05 + Math.random() * 0.5),
+      y: height * (0.04 + Math.random() * 0.3),
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      length: 90 + Math.random() * 90,
+      born: time,
+      span: 650 + Math.random() * 450
+    };
+  }
+
+  function drawMeteor(time, elapsed) {
+    if (currentTheme() !== "dark" || reducedMotion.matches) {
+      meteor = null;
+      return;
+    }
+    if (!nextMeteorAt) scheduleMeteor(time - METEOR_GAP[0] * 0.6);
+    if (!meteor) {
+      if (time < nextMeteorAt) return;
+      launchMeteor(time);
+      scheduleMeteor(time);
+    }
+    var age = (time - meteor.born) / meteor.span;
+    if (age >= 1 || meteor.x < -200 || meteor.x > width + 200 || meteor.y > height + 200) {
+      meteor = null;
+      return;
+    }
+    meteor.x += meteor.vx * elapsed;
+    meteor.y += meteor.vy * elapsed;
+    // Fade in quickly, burn out slowly.
+    var alpha = Math.min(1, age / 0.12) * (1 - age) * 0.9;
+    var speed = Math.sqrt(meteor.vx * meteor.vx + meteor.vy * meteor.vy);
+    var tailX = meteor.x - meteor.vx / speed * meteor.length;
+    var tailY = meteor.y - meteor.vy / speed * meteor.length;
+    var streak = context.createLinearGradient(meteor.x, meteor.y, tailX, tailY);
+    streak.addColorStop(0, rgba([236, 243, 252], alpha));
+    streak.addColorStop(0.25, rgba([170, 200, 238], alpha * 0.5));
+    streak.addColorStop(1, rgba([134, 170, 216], 0));
+    context.save();
+    context.lineCap = "round";
+    context.lineWidth = 1.4;
+    context.strokeStyle = streak;
+    context.beginPath();
+    context.moveTo(meteor.x, meteor.y);
+    context.lineTo(tailX, tailY);
+    context.stroke();
+    context.fillStyle = rgba([244, 248, 254], alpha);
+    context.beginPath();
+    context.arc(meteor.x, meteor.y, 1.3, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+
   function draw(time, elapsed) {
     context.clearRect(0, 0, width, height);
 
@@ -130,6 +197,8 @@
       context.fillStyle = rgba(color, alpha);
       context.fill();
     });
+
+    drawMeteor(time, elapsed);
   }
 
   function render(time) {

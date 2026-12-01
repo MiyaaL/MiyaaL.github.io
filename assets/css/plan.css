@@ -715,6 +715,72 @@
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
+/* Today breathes: a soft halo fades in and out around the static ring. It is
+   drawn on a pseudo-element with opacity only, so nothing shifts and the
+   keyboard focus outline (above it) is never covered. The keyframes end on the
+   resting state, which is what reduced motion shows. */
+.plan-day.is-today::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  box-shadow: inset 0 0 0 1.5px var(--accent), inset 0 0 14px 2px var(--accent-soft), 0 0 12px 1px var(--accent-soft);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  animation: plan-today-pulse 2.8s ease-in-out infinite;
+}
+
+@keyframes plan-today-pulse {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+.plan-agenda-day.is-today .plan-agenda-date {
+  position: relative;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.plan-agenda-day.is-today .plan-agenda-date::before {
+  position: absolute;
+  top: 20px;
+  left: -10px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+  content: "";
+  animation: plan-today-dot 2.8s ease-in-out infinite;
+}
+
+@keyframes plan-today-dot {
+  0%,
+  100% {
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+
+  50% {
+    box-shadow: 0 0 0 7px var(--accent-soft);
+  }
+}
+
+/* Completion burst (plan-app.js); present only while grains are alive. */
+.plan-celebration {
+  position: fixed;
+  z-index: 2100;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .plan-day.is-today .plan-day-number {
   color: var(--accent);
   font-weight: 600;
@@ -1511,6 +1577,15 @@
 @media (prefers-reduced-motion: reduce) {
   .plan-loading span {
     animation: none;
+  }
+
+  .plan-day.is-today::after,
+  .plan-agenda-day.is-today .plan-agenda-date::before {
+    animation: none;
+  }
+
+  .plan-celebration {
+    display: none;
   }
 }
 

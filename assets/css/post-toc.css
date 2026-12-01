@@ -19,18 +19,20 @@
   grid-row: 1;
 }
 
+/* The rail is the sticky box and sits directly in the grid, so it can travel
+   the full height of the article. Making the panel inside it sticky instead
+   does nothing: with align-items: start the rail is only as tall as the panel
+   and there is no room to stick in. */
 .post-toc {
-  min-width: 0;
-  padding-top: 38px;
-  grid-column: 2;
-  grid-row: 1;
-}
-
-.post-toc-panel {
   position: sticky;
   top: 92px;
+  min-width: 0;
   max-height: calc(100vh - 124px);
+  margin-top: 38px;
+  grid-column: 2;
+  grid-row: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 
@@ -149,15 +151,18 @@
     order: -1;
   }
 
-  .post-toc {
-    padding: 0;
-    margin-bottom: 18px;
-  }
-
-  .post-toc-panel {
-    position: static;
+  /* Narrow screens: the collapsed bar follows under the site header and opens
+     into a panel that scrolls on its own, so the contents stay one tap away
+     anywhere in the article. */
+  .post-body.has-post-toc > .post-toc {
+    z-index: 20;
+    top: 64px;
     max-height: none;
+    padding: 0;
+    margin: 0 0 18px;
     overflow: visible;
+    background: var(--header-bg);
+    backdrop-filter: blur(8px);
   }
 
   .post-toc-toggle {
@@ -166,8 +171,11 @@
   }
 
   .post-toc-nav {
+    max-height: min(60vh, 420px);
     padding: 5px 0 13px;
     border-bottom: 1px solid var(--border);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .post-toc-list {
@@ -187,6 +195,10 @@
 
   .post-toc-list {
     columns: 1;
+  }
+
+  .post-body.has-post-toc > .post-toc {
+    top: 60px;
   }
 }
 

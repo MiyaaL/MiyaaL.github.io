@@ -871,7 +871,8 @@
       }).join("") : '<span class="plan-agenda-rest">' +
         (holidayForDate(date) && holidayForDate(date).type === "off" ? "Public holiday" : "Rest day") +
         "</span>";
-      rows.push('<div class="plan-agenda-day"><div class="plan-agenda-date">' +
+      rows.push('<div class="plan-agenda-day' + (date === todayInShanghai() ? " is-today" : "") +
+        '"><div class="plan-agenda-date">' +
         escapeHtml(dateLabel) + '</div><div>' + content + "</div></div>");
     }
     dom.agenda.innerHTML = rows.join("");
@@ -1456,18 +1457,162 @@
           Number(row.querySelector("[data-accessory-reps]").value) > 0
       });
     });
+    // Where the burst starts is read now: a successful save re-renders and
+    // closes the drawer, so the button is gone by the time it resolves.
+    var origin = celebrationOrigin(button);
+    var goalReached = reachedGoal(session, sets);
     if (button) button.disabled = true;
     try {
-      await commit(core.recordSession(privateState, session, {
+      var saved = await commit(core.recordSession(privateState, session, {
         status: "completed",
         mainSets: sets,
         secondarySets: secondarySets,
         accessories: accessories,
         notes: dom.detailBody.querySelector("[data-log-notes]").value
       }), "The session log was saved.");
+      if (saved === true) celebrate(origin, goalReached);
     } finally {
       if (button) button.disabled = false;
     }
+  }
+
+  // ---- Completion celebration -------------------------------------------
+  // A short burst of star dust from the save button, in the same visual
+  // language as the site's cursor trail. The canvas exists only while grains
+  // are alive: it is added on demand and removed when the last one fades.
+  function celebrationOrigin(button) {
+    if (!button || !button.getBoundingClientRect) return null;
+    var rect = button.getBoundingClientRect();
+    if (!rect.width && !rect.height) {
+      return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    }
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }
+
+  // A goal test counts as reached when a completed single is at or above the target.
+  function reachedGoal(session, sets) {
+    var phase = session.phase && session.phase.key;
+    var workout = session.workout || {};
+    if (!session.isTest && phase !== "test" && phase !== "retry") return false;
+    var lift = privateState && privateState.activeCycle.lifts[workout.liftKey];
+    var target = lift && lift.target1rm != null && lift.target1rm !== "" ? Number(lift.target1rm) : null;
+    if (target == null || !Number.isFinite(target)) return false;
+    return sets.some(function (set) {
+      return set.completed && set.reps >= 1 && Number(set.weight) >= target - 1e-9;
+    });
+  }
+
+  function parseColour(value) {
+    var text = String(value || "").trim();
+    var hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text);
+    if (hex) {
+      var digits = hex[1].length === 3 ? hex[1].replace(/./g, "$&$&") : hex[1];
+      return [0, 2, 4].map(function (offset) { return parseInt(digits.slice(offset, offset + 2), 16); });
+    }
+    var rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(text);
+    return rgb ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : null;
+  }
+
+  function celebrationPalette(goalReached) {
+    var styles = window.getComputedStyle(document.documentElement);
+    var read = function (name) { return parseColour(styles.getPropertyValue(name)); };
+    var light = document.documentElement.dataset.theme === "light";
+    var base = light
+      ? [[36, 93, 166], [84, 120, 176], [120, 104, 150]]
+      : [[226, 236, 250], [150, 186, 232], [236, 224, 196]];
+    var ok = read("--ok");
+    var test = read("--test");
+    var colours = base.slice();
+    // The semantic colour carries the meaning, so it is weighted above the dust.
+    if (ok) colours.push(ok, ok);
+    if (goalReached && test) colours.push(test, test, test);
+    return colours;
+  }
+
+  function celebrate(origin, goalReached) {
+    if (!origin || !window.requestAnimationFrame) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    var canvas = document.createElement("canvas");
+    var context = canvas.getContext && canvas.getContext("2d");
+    if (!context) return;
+
+    var ratio = Math.min(window.devicePixelRatio || 1, 2);
+    var width = window.innerWidth;
+    var height = window.innerHeight;
+    canvas.className = "plan-celebration";
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    // A modal dialog sits in the top layer, above anything in <body>; when one
+    // is open the canvas has to live inside it to be seen.
+    var host = Array.prototype.slice.call(document.querySelectorAll("dialog[open]")).pop() || document.body;
+    host.appendChild(canvas);
+
+    var colours = celebrationPalette(goalReached);
+    var count = goalReached ? 60 : 28;
+    var grains = [];
+    for (var index = 0; index < count; index += 1) {
+      var angle = Math.random() * Math.PI * 2;
+      var speed = (goalReached ? 0.16 : 0.11) + Math.random() * (goalReached ? 0.34 : 0.24);
+      var big = Math.random() < 0.3;
+      grains.push({
+        x: origin.x + (Math.random() - 0.5) * 10,
+        y: origin.y + (Math.random() - 0.5) * 6,
+        vx: Math.cos(angle) * speed,
+        // Biased upward so the burst rises before gravity takes it.
+        vy: Math.sin(angle) * speed - 0.12,
+        size: big ? 2.2 + Math.random() * 1.3 : 1.1 + Math.random() * 1.1,
+        sparkle: big,
+        life: 0,
+        span: (goalReached ? 850 : 700) + Math.random() * (goalReached ? 250 : 300),
+        phase: Math.random() * Math.PI * 2,
+        colour: colours[Math.floor(Math.random() * colours.length)]
+      });
+    }
+
+    var last = window.performance.now();
+    function frame(time) {
+      var elapsed = Math.max(0, Math.min(time - last, 48));
+      last = time;
+      context.clearRect(0, 0, width, height);
+      grains = grains.filter(function (grain) {
+        grain.life += elapsed;
+        return grain.life < grain.span;
+      });
+      grains.forEach(function (grain) {
+        grain.vy += 0.00045 * elapsed;
+        grain.vx *= 0.992;
+        grain.x += grain.vx * elapsed;
+        grain.y += grain.vy * elapsed;
+        var progress = grain.life / grain.span;
+        var twinkle = 0.75 + Math.sin(time * 0.02 + grain.phase) * 0.25;
+        var alpha = (1 - progress * progress) * twinkle;
+        var size = grain.size * (1 - progress * 0.4);
+        var colour = "rgba(" + grain.colour.join(",") + ",";
+        context.fillStyle = colour + alpha.toFixed(3) + ")";
+        context.beginPath();
+        context.arc(grain.x, grain.y, size, 0, Math.PI * 2);
+        context.fill();
+        if (grain.sparkle) {
+          var reach = size * 3.4;
+          context.strokeStyle = colour + (alpha * 0.7).toFixed(3) + ")";
+          context.lineWidth = 0.9;
+          context.beginPath();
+          context.moveTo(grain.x - reach, grain.y);
+          context.lineTo(grain.x + reach, grain.y);
+          context.moveTo(grain.x, grain.y - reach);
+          context.lineTo(grain.x, grain.y + reach);
+          context.stroke();
+        }
+      });
+      if (grains.length) {
+        window.requestAnimationFrame(frame);
+      } else if (canvas.parentNode) {
+        canvas.parentNode.removeChild(canvas);
+      }
+    }
+    window.requestAnimationFrame(frame);
   }
 
   // The single write path. The state on screen is only replaced once the
