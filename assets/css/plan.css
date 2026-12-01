@@ -84,8 +84,18 @@
   border: 1px solid var(--border-strong);
   background: var(--surface);
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.18);
+  border-radius: var(--radius);
   color: var(--text);
+  cursor: pointer;
   transform: translateX(-50%);
+  animation: plan-message-in 180ms ease;
+}
+
+@keyframes plan-message-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
 }
 
 .plan-drawer .plan-message {
