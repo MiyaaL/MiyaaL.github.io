@@ -132,7 +132,38 @@
     return value == null ? value : JSON.parse(JSON.stringify(value));
   }
 
+  // Status messages are toasts: confirmations leave after three seconds,
+  // while errors and offline notices stay longer because they need reading.
+  var MESSAGE_LIFETIME = { success: 3000, notice: 3000, "": 3000, error: 8000, offline: 8000 };
+  var messageTimer = 0;
+  var messageToken = 0;
+
+  function clearMessage() {
+    window.clearTimeout(messageTimer);
+    messageTimer = 0;
+    dom.message.textContent = "";
+    dom.message.dataset.kind = "";
+    var detailMessage = dom.detailBody.querySelector("[data-plan-detail-message]");
+    if (detailMessage) {
+      detailMessage.textContent = "";
+      detailMessage.dataset.kind = "";
+    }
+  }
+
+  function scheduleMessageDismissal() {
+    window.clearTimeout(messageTimer);
+    messageTimer = 0;
+    if (!dom.message.textContent) return;
+    var lifetime = MESSAGE_LIFETIME[dom.message.dataset.kind || ""];
+    var token = messageToken;
+    messageTimer = window.setTimeout(function () {
+      // A newer message owns the display; an old timer must not clear it.
+      if (token === messageToken) clearMessage();
+    }, lifetime == null ? 3000 : lifetime);
+  }
+
   function showMessage(text, kind) {
+    messageToken += 1;
     dom.message.textContent = text || "";
     dom.message.dataset.kind = kind || "";
     var detailMessage = dom.detailBody.querySelector("[data-plan-detail-message]");
@@ -141,7 +172,17 @@
       detailMessage.dataset.kind = kind || "";
       if (text && detailMessage.scrollIntoView) detailMessage.scrollIntoView({ block: "nearest" });
     }
+    scheduleMessageDismissal();
   }
+
+  // Reading it keeps it: the countdown waits while the pointer rests on the
+  // toast, and a click dismisses it at once.
+  dom.message.addEventListener("mouseenter", function () {
+    window.clearTimeout(messageTimer);
+    messageTimer = 0;
+  });
+  dom.message.addEventListener("mouseleave", scheduleMessageDismissal);
+  dom.message.addEventListener("click", clearMessage);
 
   function setLoading(value) {
     dom.loading.hidden = !value;

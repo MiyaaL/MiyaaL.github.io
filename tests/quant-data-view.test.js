@@ -77,9 +77,16 @@ function fakeClient(dataRows) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
-async function loadPage(client, url) {
+// The fixtures are dated 2026-11-27. The page compares a report's age with the
+// clock, so the clock is pinned to that evening; left on the real date, the
+// "stopped refreshing" alert would appear and the assertions below would start
+// failing a few days after the fixture date.
+const FIXTURE_NOW = Date.parse("2026-11-27T12:00:00Z");
+
+async function loadPage(client, url, now) {
   const dom = new JSDOM(pageHtml(), { url: url || "https://miyaal.github.io/quant/", runScripts: "outside-only", pretendToBeVisual: true });
   const { window } = dom;
+  window.Date.now = () => (now == null ? FIXTURE_NOW : now);
   window.QuantDashboardClient = client;
   window.eval(read("assets/js/quant-core.js"));
   window.eval(read("assets/js/quant-app.js"));
