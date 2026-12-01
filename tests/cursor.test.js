@@ -1,0 +1,195 @@
+"use strict";
+
+// The stardust cursor must never leave a visitor without a pointer: it only
+// switches on for a real mouse, steps aside in reading and working areas, and
+// stays off for touch and reduced motion.
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const { JSDOM } = require("jsdom");
+
+const ROOT = path.join(__dirname, "..");
+const SOURCE = fs.readFileSync(path.join(ROOT, "assets/js/cursor.js"), "utf8");
+
+function page(options) {
+  const settings = Object.assign({ fine: true, reduced: false, canvas: true }, options);
+  const dom = new JSDOM(`<!doctype html><html data-theme="dark"><body>
+    <header><a id="link" href="/blog/">Blog</a><button id="button" type="button">Theme</button></header>
+    <main><p id="plain">Intro</p>
+      <div class="post-content"><p id="article">Body <a id="article-link" href="#x">link</a></p><pre><code id="code">x</code></pre></div>
+      <input id="field"><div data-plan-app><button id="plan-button" type="button">Log</button></div>
+    </main></body></html>`, { runScripts: "outside-only", pretendToBeVisual: true });
+  const { window } = dom;
+  const listeners = {};
+  window.matchMedia = (query) => {
+    const entry = {
+      matches: /reduced-motion/.test(query) ? settings.reduced : settings.fine,
+      addEventListener: (type, handler) => { (listeners[query] = listeners[query] || []).push(handler); },
+      removeEventListener: () => {}
+    };
+    (listeners["entry:" + query] = listeners["entry:" + query] || []).push(entry);
+    return entry;
+  };
+  const calls = { arcs: 0 };
+  window.HTMLCanvasElement.prototype.getContext = function () {
+    if (!settings.canvas) return null;
+    return {
+      setTransform() {}, clearRect() {}, beginPath() {}, fill() {}, stroke() {}, moveTo() {}, lineTo() {},
+      arc() { calls.arcs += 1; }
+    };
+  };
+  let frames = [];
+  let clock = 1000;
+  window.performance.now = () => clock;
+  window.requestAnimationFrame = (callback) => { frames.push(callback); return frames.length; };
+  window.cancelAnimationFrame = () => { frames = []; };
+  window.eval(SOURCE);
+
+  const move = (id, x, y, pointerType) => {
+    const event = new window.Event(window.PointerEvent ? "pointermove" : "mousemove", { bubbles: true });
+    Object.assign(event, { clientX: x, clientY: y, pointerType: pointerType || "mouse" });
+    window.document.getElementById(id).dispatchEvent(event);
+  };
+  const tick = (ms) => {
+    clock += ms;
+    const pending = frames;
+    frames = [];
+    pending.forEach((callback) => callback(clock));
+  };
+  const setMedia = (pattern, matches) => {
+    Object.keys(listeners).filter((key) => key.indexOf("entry:") === 0 && pattern.test(key)).forEach((key) => {
+      listeners[key].forEach((entry) => { entry.matches = matches; });
+    });
+    Object.keys(listeners).filter((key) => key.indexOf("entry:") !== 0 && pattern.test(key)).forEach((key) => {
+      listeners[key].forEach((handler) => handler({ matches }));
+    });
+  };
+  return {
+    window, move, tick, calls, setMedia,
+    root: window.document.documentElement,
+    has: (name) => window.document.documentElement.classList.contains(name),
+    pendingFrames: () => frames.length,
+    $: (selector) => window.document.querySelector(selector)
+  };
+}
+
+test("nothing changes until a mouse actually moves", () => {
+  const view = page();
+  assert.strictEqual(view.has("has-cursor"), false, "the system cursor is not hidden on load");
+  assert.strictEqual(view.$(".cursor-dot"), null);
+  view.move("plain", 100, 100);
+  assert.strictEqual(view.has("has-cursor"), true);
+  assert.strictEqual(view.has("cursor-visible"), true);
+  assert.ok(view.$(".cursor-dot") && view.$(".cursor-trail"), "the dot and the trail canvas are added together");
+  assert.strictEqual(view.$(".cursor-dot").getAttribute("aria-hidden"), "true");
+  assert.match(view.$(".cursor-dot").style.transform, /translate3d\(100px, ?100px, ?0(px)?\)/);
+});
+
+test("moving scatters dust that fades out and then stops animating", () => {
+  const view = page();
+  view.move("plain", 100, 100);
+  assert.strictEqual(view.pendingFrames(), 0, "the first position only places the dot");
+  view.move("plain", 160, 100);
+  assert.strictEqual(view.pendingFrames(), 1, "travel schedules one frame");
+  view.tick(16);
+  assert.ok(view.calls.arcs >= 1 && view.calls.arcs <= 3, "at most three grains per pointer event");
+  for (let index = 0; index < 60 && view.pendingFrames(); index += 1) view.tick(16);
+  assert.strictEqual(view.pendingFrames(), 0, "the loop ends once every grain has faded");
+  // A long flick is capped at three grains; what it could not spend must not
+  // come out as another burst on the next small movement.
+  view.move("plain", 400, 100);
+  for (let index = 0; index < 60 && view.pendingFrames(); index += 1) view.tick(16);
+  const before = view.calls.arcs;
+  view.move("plain", 401, 100);
+  view.tick(16);
+  assert.ok(view.calls.arcs - before <= 1, "a one-pixel nudge after a flick sheds at most one grain");
+  const still = page();
+  still.move("plain", 100, 100);
+  still.move("plain", 103, 100);
+  assert.strictEqual(still.pendingFrames(), 0, "a few pixels of travel emit nothing");
+});
+
+test("the dot becomes a ring over links and buttons", () => {
+  const view = page();
+  view.move("plain", 10, 10);
+  assert.strictEqual(view.has("cursor-over-link"), false);
+  view.move("link", 20, 10);
+  assert.strictEqual(view.has("cursor-over-link"), true);
+  view.move("button", 30, 10);
+  assert.strictEqual(view.has("cursor-over-link"), true);
+  view.move("plain", 40, 10);
+  assert.strictEqual(view.has("cursor-over-link"), false);
+});
+
+test("article text, code, fields and the Plan app keep the system cursor", () => {
+  const view = page();
+  ["article", "article-link", "code", "field", "plan-button"].forEach((id, index) => {
+    view.move("plain", 10, 10 + index);
+    assert.strictEqual(view.has("cursor-calm"), false);
+    view.move(id, 50, 50 + index);
+    assert.strictEqual(view.has("cursor-calm"), true, id + " is a calm area");
+    assert.strictEqual(view.has("cursor-over-link"), false, id + " does not show the ring");
+  });
+});
+
+test("touch, coarse pointers and reduced motion leave the page alone", () => {
+  const touch = page();
+  touch.move("plain", 100, 100, "touch");
+  assert.strictEqual(touch.has("has-cursor"), false, "a touch move never hides the cursor");
+
+  const coarse = page({ fine: false });
+  coarse.move("plain", 100, 100);
+  assert.strictEqual(coarse.has("has-cursor"), false);
+
+  const reduced = page({ reduced: true });
+  reduced.move("plain", 100, 100);
+  reduced.move("plain", 200, 100);
+  assert.strictEqual(reduced.has("has-cursor"), false);
+  assert.strictEqual(reduced.pendingFrames(), 0);
+});
+
+test("turning on reduced motion mid-visit restores the system cursor", () => {
+  const view = page();
+  view.move("plain", 100, 100);
+  view.move("plain", 200, 100);
+  assert.strictEqual(view.has("has-cursor"), true);
+  view.setMedia(/reduced-motion/, true);
+  assert.strictEqual(view.has("has-cursor"), false);
+  assert.strictEqual(view.has("cursor-visible"), false);
+  assert.strictEqual(view.pendingFrames(), 0);
+  view.move("plain", 300, 100);
+  assert.strictEqual(view.has("has-cursor"), false, "it stays off while the preference holds");
+});
+
+test("without a 2D canvas the system cursor is kept", () => {
+  const view = page({ canvas: false });
+  view.move("plain", 100, 100);
+  assert.strictEqual(view.has("has-cursor"), false);
+  assert.strictEqual(view.$(".cursor-dot"), null);
+});
+
+test("a touch on a hybrid device hides the dot until the mouse returns", () => {
+  const view = page();
+  view.move("plain", 100, 100);
+  view.move("plain", 120, 100, "touch");
+  assert.strictEqual(view.has("cursor-visible"), false);
+  view.move("plain", 130, 100);
+  assert.strictEqual(view.has("cursor-visible"), true);
+});
+
+test("the stylesheet hides the system cursor only while the dot is the pointer", () => {
+  const css = fs.readFileSync(path.join(ROOT, "assets/css/main.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const hiding = css.split("}").filter((rule) => /cursor:\s*none/.test(rule));
+  assert.strictEqual(hiding.length, 1, "exactly one rule hides the system cursor");
+  hiding[0].slice(0, hiding[0].indexOf("{")).split(",").map((item) => item.trim()).filter(Boolean).forEach((selector) => {
+    // Never in a calm area, and never before the script has put its own dot on the page.
+    assert.match(selector, /^\.has-cursor:not\(\.cursor-calm\)/, selector);
+  });
+  // `cursor` inherits: restoring it with revert/inherit would resolve back to none.
+  assert.doesNotMatch(css, /\.has-cursor[^{]*\{[^}]*cursor:\s*(revert|inherit|unset|initial)/);
+  const calmDot = css.split("}").find((rule) => /\.cursor-calm \.cursor-dot\s*\{/.test(rule));
+  assert.match(calmDot, /opacity:\s*0/);
+  assert.match(calmDot, /transition:\s*none/, "the dot leaves a calm area at once, with no fade to overlap the system cursor");
+  assert.match(css, /@media print \{\s*\.cursor-trail,\s*\.cursor-dot,/);
+});
