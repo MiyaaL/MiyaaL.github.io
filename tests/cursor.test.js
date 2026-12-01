@@ -195,11 +195,12 @@ test("the dot is a cursor image with a fallback, and calm areas are left alone",
   assert.match(rules[0], /cursor:\s*var\(--cursor-dot\),\s*auto;/, "an image cursor always names a fallback");
   assert.doesNotMatch(css, /cursor:\s*none/, "the system cursor is never hidden");
 
-  const images = css.match(/--cursor-dot:\s*url\('data:image\/svg\+xml,[^']+'\)\s*16 16;/g) || [];
+  const images = css.match(/--cursor-dot:\s*url\('data:image\/svg\+xml,[^']+'\)\s*24 24;/g) || [];
   assert.strictEqual(images.length, 2, "one image per theme, hotspot at the centre");
   images.forEach((declaration) => {
     const svg = decodeURIComponent(declaration.slice(declaration.indexOf(",") + 1, declaration.lastIndexOf("'")));
-    assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="32" height="32"/, "32 px: the size every browser accepts");
+    assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="48" height="48" viewBox="0 0 32 32"/,
+      "48 px, well inside the 128 px browsers accept for cursor images");
     assert.ok(!/[#<>"]/.test(declaration.slice(declaration.indexOf(",") + 1, declaration.lastIndexOf("'"))),
       "the data URL is escaped");
   });
