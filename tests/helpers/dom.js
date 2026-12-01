@@ -196,5 +196,42 @@ function startPlanApp(window) {
   window.eval(readSource("assets/js/plan-app.js"));
 }
 
+// An owner's page in one call. The state is built with the page's own PlanCore:
+//   state    (core) => state     the whole seed; defaults to sampleState(core)
+//   prepare  (core, state) => state   adjusts the default seed (log sessions, …)
+//   before   (window) => void    runs after the scripts load and before the app
+//                                starts: the place for timer, canvas or media stubs
+async function loadOwnerPage(options) {
+  const settings = options || {};
+  const { window } = createPlanWindow({ today: settings.today, mobile: settings.mobile });
+  const core = window.PlanCore;
+  let state = settings.state ? settings.state(core) : sampleState(core);
+  if (settings.prepare) state = settings.prepare(core, state);
+  const memory = createMemoryAdapter({ version: 1, state, signedIn: true });
+  window.PlanStore.createSupabaseAdapter = () => memory;
+  if (settings.before) settings.before(window);
+  startPlanApp(window);
+  await settle();
+  const document = window.document;
+  return {
+    window, document, core, memory, settle,
+    $: (selector) => document.querySelector(selector),
+    $$: (selector) => Array.from(document.querySelectorAll(selector)),
+    close() { window.close(); }
+  };
+}
+
+// sampleState plus a dated assessment, as a cycle set up through the settings form has.
+function assessedState(core, overrides) {
+  const state = sampleState(core, overrides);
+  Object.keys(state.activeCycle.lifts).forEach((key) => {
+    const lift = state.activeCycle.lifts[key];
+    Object.assign(lift, { assessed1rm: lift.current1rm, assessedOn: core.addDays(state.activeCycle.startDate, -1) });
+  });
+  return state;
+}
+
 module.exports.createPlanWindow = createPlanWindow;
 module.exports.startPlanApp = startPlanApp;
+module.exports.loadOwnerPage = loadOwnerPage;
+module.exports.assessedState = assessedState;

@@ -3,7 +3,7 @@
   <head>
     {% include head.html %}
   </head>
-  <body class="layout-{{ page.layout | default: 'default' }}">
+  <body class="{{ page.body_class | default: 'layout-' | append: '' }}{% unless page.body_class %}{{ page.layout | default: 'default' }}{% endunless %}">
     <canvas class="space-background" data-starfield aria-hidden="true"></canvas>
     <div class="moon" aria-hidden="true">
       <span class="moon-crescent"></span>
@@ -14,24 +14,16 @@
       {{ content }}
     </main>
     {% include footer.html %}
-    <script src="{{ '/assets/js/main.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
-    <script src="{{ '/assets/js/starfield.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
-    <script src="{{ '/assets/js/cursor.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
-    <script src="{{ '/assets/js/enhance.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
-    {% if page.plan or page.quant %}
-      {% if site.plan.supabase_url and site.plan.supabase_url != "" %}
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.9/dist/umd/supabase.min.js"></script>
-      {% endif %}
+    {% assign asset_version = site.time | date: '%s' %}
+    {% assign none = "" | split: "" %}
+    {% assign layout_scripts = layout.scripts | default: none %}
+    {% assign page_scripts = page.scripts | default: none %}
+    {% assign scripts = "theme,starfield,cursor,enhance" | split: "," | concat: layout_scripts | concat: page_scripts %}
+    {% if page.supabase %}
+    <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.9/dist/umd/supabase.min.js"></script>
     {% endif %}
-    {% if page.plan %}
-    <script src="{{ '/assets/js/plan-core.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
-    <script src="{{ '/assets/js/plan-store.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
-    <script src="{{ '/assets/js/plan-chart.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
-    <script src="{{ '/assets/js/plan-app.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
-    {% endif %}
-    {% if page.quant %}
-    <script src="{{ '/assets/js/quant-core.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
-    <script src="{{ '/assets/js/quant-app.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
-    {% endif %}
+    {% for name in scripts %}
+    <script defer src="{{ '/assets/js/' | append: name | append: '.js' | relative_url }}?v={{ asset_version }}"></script>
+    {% endfor %}
   </body>
 </html>

@@ -1,20 +1,23 @@
 (function (root, factory) {
   "use strict";
 
-  var api = factory();
   if (typeof module === "object" && module.exports) {
-    module.exports = api;
+    module.exports = factory(require("./plan-core.js"));
   } else {
-    root.PlanChart = api;
+    root.PlanChart = factory(root.PlanCore);
   }
-}(typeof globalThis !== "undefined" ? globalThis : this, function () {
+}(typeof globalThis !== "undefined" ? globalThis : this, function (core) {
   "use strict";
+
+  var addDays = core.addDays;
+  var daysBetween = core.daysBetween;
+  var escapeXml = core.escapeHtml;
+  var formatValue = core.formatNumber;
 
   // Each lift is plotted as the share of its own distance from the cycle's
   // starting 1RM to its goal. A single cycle gets one small panel per lift: the
   // programmed references are near-identical straight lines, so sharing one plot
   // hides them behind each other. Several cycles keep one combined plot.
-  var DAY_MS = 24 * 60 * 60 * 1000;
   var LIFTS = [
     { key: "bench", label: "Bench press", short: "Bench" },
     { key: "pullup", label: "Weighted pull-up", short: "Pull-up" },
@@ -27,21 +30,6 @@
     }
     var number = Number(value);
     return Number.isFinite(number) ? number : null;
-  }
-
-  function parseDate(value) {
-    var parts = String(value || "").split("-").map(Number);
-    return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
-  }
-
-  function addDays(value, amount) {
-    var date = parseDate(value);
-    date.setUTCDate(date.getUTCDate() + amount);
-    return date.toISOString().slice(0, 10);
-  }
-
-  function daysBetween(start, end) {
-    return Math.round((parseDate(end).getTime() - parseDate(start).getTime()) / DAY_MS);
   }
 
   function dateInRange(date, start, end) {
@@ -58,54 +46,32 @@
     return Object.keys(map).sort().map(function (date) { return map[date]; });
   }
 
-  function valueAt(points, date) {
-    var before = null;
-    var after = null;
-    points.forEach(function (point) {
-      if (point.date <= date) before = point;
-      else if (!after) after = point;
-    });
-    if (before && before.date === date) return before.value;
-    if (before && after) {
-      var span = Math.max(1, daysBetween(before.date, after.date));
-      return before.value + (after.value - before.value) * daysBetween(before.date, date) / span;
-    }
-    return before ? before.value : (after ? after.value : null);
-  }
-
   function hasCycle(plan) {
     return Boolean(plan && plan.cycle && plan.cycle.startDate && plan.cycle.endDate);
   }
 
   function liftSeries(plan, definition, today) {
     var cycle = plan.cycle;
-    var lift = cycle.lifts && cycle.lifts[definition.key] ? cycle.lifts[definition.key] : {};
-    var start = readNumber(lift.baseline1rm);
-    if (start == null) start = readNumber(lift.current1rm);
-    var goal = readNumber(lift.target1rm);
-    if (start == null || goal == null) {
+    var reference = core.programmedReference(plan, definition.key);
+    if (!reference) {
       return null;
     }
+    var start = reference.start;
+    var goal = reference.goal;
     // A maintenance goal has no distance to cover; it sits on the goal line.
     var span = goal - start;
     var percent = function (value) {
       return span > 0 ? (value - start) / span * 100 : (value >= goal ? 100 : 100 + (value - goal));
     };
 
-    var planned = [{ date: cycle.startDate, value: start, detail: "Cycle start" }];
-    (plan.sessions || []).forEach(function (session) {
-      var workout = session.workout || {};
-      var value = readNumber(workout.planned1rm);
-      if (workout.liftKey !== definition.key || value == null || session.date === cycle.startDate) {
-        return;
-      }
-      planned.push({
-        date: session.date,
-        value: value,
-        detail: "Programmed reference" + (session.phase && session.phase.label ? " · " + session.phase.label : "")
-      });
+    var planned = reference.points.map(function (point) {
+      return {
+        date: point.date,
+        value: point.value,
+        detail: point.isStart ? "Cycle start"
+          : "Programmed reference" + (point.phaseLabel ? " · " + point.phaseLabel : "")
+      };
     });
-    planned = byDate(planned);
     var actual = byDate(((plan.performance || {})[definition.key] || []).map(function (entry) {
       return {
         date: entry.date,
@@ -123,13 +89,9 @@
     planned.forEach(decorate);
     actual.forEach(decorate);
 
-    var todayPoint = null;
-    if (dateInRange(today, cycle.startDate, cycle.endDate)) {
-      var todayValue = valueAt(planned, today);
-      if (todayValue != null) {
-        todayPoint = decorate({ date: today, value: Math.round(todayValue * 10) / 10, detail: "Programmed reference today" });
-      }
-    }
+    var todayValue = core.programmedReferenceOn(plan, definition.key, today);
+    var todayPoint = todayValue == null ? null
+      : decorate({ date: today, value: todayValue, detail: "Programmed reference today" });
     return {
       key: definition.key,
       label: definition.label,
@@ -194,19 +156,6 @@
     var ticks = [];
     for (var value = minimum; value <= maximum; value += step) ticks.push(value);
     return { minimum: minimum, maximum: maximum, ticks: ticks };
-  }
-
-  function escapeXml(value) {
-    return String(value == null ? "" : value)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
-
-  function formatValue(value) {
-    return Number(value).toFixed(1).replace(/\.0$/, "");
   }
 
   function formatKg(value, key) {
@@ -284,7 +233,7 @@
       tooltip.hidden = true;
     }
 
-    Array.prototype.slice.call(plot.querySelectorAll("[data-chart-point]")).forEach(function (point) {
+    plot.querySelectorAll("[data-chart-point]").forEach(function (point) {
       point.addEventListener("mouseenter", function () { show(point); });
       point.addEventListener("mouseleave", hide);
       point.addEventListener("focus", function () { show(point); });
@@ -363,7 +312,7 @@
     var titleId = "plan-chart-panel-" + item.key;
     var range = formatValue(item.start) + " → " + formatKg(item.goal, item.key);
     var svg = [];
-    svg.push('<figure class="plan-chart-panel is-' + escapeXml(item.key) + '" data-chart-panel="' +
+    svg.push('<figure class="plan-chart-panel is-' + escapeXml(item.key) + '" data-spotlight data-chart-panel="' +
       escapeXml(item.key) + '">');
     svg.push('<figcaption class="plan-chart-panel-head"><span class="plan-chart-panel-name" id="' + titleId +
       '"><i class="is-' + escapeXml(item.key) + '" aria-hidden="true"></i>' + escapeXml(item.label) +

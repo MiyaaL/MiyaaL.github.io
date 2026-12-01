@@ -9,68 +9,37 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { JSDOM } = require("jsdom");
+const { stubCanvas, stubFrames, stubMedia } = require("./helpers/browser-stubs.js");
 
 const ROOT = path.join(__dirname, "..");
 const SOURCE = fs.readFileSync(path.join(ROOT, "assets/js/cursor.js"), "utf8");
 
 function page(options) {
-  const settings = Object.assign({ fine: true, reduced: false, canvas: true }, options);
+  const settings = Object.assign({ fine: true, reduced: false }, options);
   const dom = new JSDOM(`<!doctype html><html data-theme="dark"><body>
     <header><a id="link" href="/blog/">Blog</a><button id="button" type="button">Theme</button></header>
     <main><p id="plain">Intro</p>
       <div class="post-content"><p id="article">Body <a id="article-link" href="#x">link</a></p><pre><code id="code">x</code></pre></div>
-      <input id="field"><div data-plan-app><button id="plan-button" type="button">Log</button></div>
+      <input id="field"><div data-cursor="system"><button id="app-button" type="button">Log</button></div>
     </main></body></html>`, { runScripts: "outside-only", pretendToBeVisual: true });
   const { window } = dom;
-  const listeners = {};
-  window.matchMedia = (query) => {
-    const entry = {
-      matches: /reduced-motion/.test(query) ? settings.reduced : settings.fine,
-      addEventListener: (type, handler) => { (listeners[query] = listeners[query] || []).push(handler); },
-      removeEventListener: () => {}
-    };
-    (listeners["entry:" + query] = listeners["entry:" + query] || []).push(entry);
-    return entry;
-  };
-  const calls = { arcs: 0 };
-  window.HTMLCanvasElement.prototype.getContext = function () {
-    if (!settings.canvas) return null;
-    return {
-      setTransform() {}, clearRect() {}, beginPath() {}, fill() {}, stroke() {}, moveTo() {}, lineTo() {},
-      arc() { calls.arcs += 1; }
-    };
-  };
-  let frames = [];
-  let clock = 1000;
-  window.performance.now = () => clock;
-  window.requestAnimationFrame = (callback) => { frames.push(callback); return frames.length; };
-  window.cancelAnimationFrame = () => { frames = []; };
+  const media = stubMedia(window, [[/reduced-motion/, settings.reduced], [/pointer: fine/, settings.fine]]);
+  const calls = stubCanvas(window);
+  const frames = stubFrames(window);
   window.eval(SOURCE);
 
   const move = (id, x, y, pointerType) => {
-    const event = new window.Event(window.PointerEvent ? "pointermove" : "mousemove", { bubbles: true });
+    const event = new window.Event("pointermove", { bubbles: true });
     Object.assign(event, { clientX: x, clientY: y, pointerType: pointerType || "mouse" });
     window.document.getElementById(id).dispatchEvent(event);
   };
-  const tick = (ms) => {
-    clock += ms;
-    const pending = frames;
-    frames = [];
-    pending.forEach((callback) => callback(clock));
-  };
-  const setMedia = (pattern, matches) => {
-    Object.keys(listeners).filter((key) => key.indexOf("entry:") === 0 && pattern.test(key)).forEach((key) => {
-      listeners[key].forEach((entry) => { entry.matches = matches; });
-    });
-    Object.keys(listeners).filter((key) => key.indexOf("entry:") !== 0 && pattern.test(key)).forEach((key) => {
-      listeners[key].forEach((handler) => handler({ matches }));
-    });
-  };
   return {
-    window, move, tick, calls, setMedia,
+    window, move, calls,
+    tick: frames.tick,
+    pendingFrames: frames.pending,
+    setMedia: media.set,
     root: window.document.documentElement,
     has: (name) => window.document.documentElement.classList.contains(name),
-    pendingFrames: () => frames.length,
     $: (selector) => window.document.querySelector(selector)
   };
 }
@@ -82,6 +51,16 @@ test("nothing changes until a mouse actually moves", () => {
   view.move("plain", 100, 100);
   assert.strictEqual(view.has("has-cursor"), true);
   assert.strictEqual(view.$(".cursor-trail").getAttribute("aria-hidden"), "true");
+});
+
+test("shared scripts name no page: areas opt in by attribute", () => {
+  ["cursor.js", "enhance.js"].forEach((file) => {
+    const source = fs.readFileSync(path.join(ROOT, "assets/js", file), "utf8");
+    assert.doesNotMatch(source, /plan|quant/i, file + " does not know the Plan or Quant pages");
+  });
+  ["plan/index.html", "quant/index.html"].forEach((file) => {
+    assert.match(fs.readFileSync(path.join(ROOT, file), "utf8"), /data-cursor="system"/, file + " opts its app out of the dot");
+  });
 });
 
 test("the pointer is never a scripted element", () => {
@@ -128,9 +107,9 @@ test("links and buttons keep the same dot", () => {
   assert.strictEqual(view.root.className, before);
 });
 
-test("article text, code, fields and the Plan app keep the system cursor", () => {
+test("article text, code, fields and opted-in areas keep the system cursor", () => {
   const view = page();
-  ["article", "article-link", "code", "field", "plan-button"].forEach((id, index) => {
+  ["article", "article-link", "code", "field", "app-button"].forEach((id, index) => {
     view.move("plain", 10, 10 + index);
     assert.strictEqual(view.has("cursor-calm"), false);
     view.move(id, 50, 50 + index);
@@ -165,13 +144,6 @@ test("turning on reduced motion mid-visit restores the system cursor", () => {
   assert.strictEqual(view.pendingFrames(), 0);
   view.move("plain", 300, 100);
   assert.strictEqual(view.has("has-cursor"), false, "it stays off while the preference holds");
-});
-
-test("without a 2D canvas the system cursor is kept", () => {
-  const view = page({ canvas: false });
-  view.move("plain", 100, 100);
-  assert.strictEqual(view.has("has-cursor"), false);
-  assert.strictEqual(view.$(".cursor-trail"), null);
 });
 
 test("a touch on a hybrid device sheds no dust", () => {

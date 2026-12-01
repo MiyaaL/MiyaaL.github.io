@@ -1,16 +1,11 @@
+// Star field behind every page: drifting, twinkling stars, a gap around the
+// moon, and an occasional meteor. It exists only on the dark theme (the canvas
+// is transparent on light), so nothing is drawn or animated there.
 (function () {
   "use strict";
 
   var canvas = document.querySelector("[data-starfield]");
-  if (!canvas || !canvas.getContext) {
-    return;
-  }
-
   var context = canvas.getContext("2d");
-  if (!context) {
-    return;
-  }
-
   var root = document.documentElement;
   var moon = document.querySelector(".moon");
   var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -18,37 +13,26 @@
   var width = 0;
   var height = 0;
   var stars = [];
-  var palette = [];
   var animationFrame = 0;
   var lastFrame = 0;
   var resizeTimer = 0;
   var moonExclusion = null;
 
-  var palettes = {
-    dark: [
-      [202, 220, 244],
-      [134, 170, 216],
-      [220, 214, 202]
-    ],
-    light: [
-      [52, 75, 105],
-      [72, 102, 139],
-      [90, 84, 105]
-    ]
-  };
+  var palette = [
+    [202, 220, 244],
+    [134, 170, 216],
+    [220, 214, 202]
+  ];
 
-  function currentTheme() {
-    return root.dataset.theme === "light" ? "light" : "dark";
+  function isDark() {
+    return root.dataset.theme !== "light";
   }
 
+  // Stars are not drawn under the moon. The moon is only displayed on wide
+  // dark screens; a hidden moon has an empty rect and excludes nothing.
   function updateMoonExclusion() {
-    if (!moon || currentTheme() !== "dark") {
-      moonExclusion = null;
-      return;
-    }
-
     var rect = moon.getBoundingClientRect();
-    if (rect.right <= 0 || rect.left >= width || rect.bottom <= 0 || rect.top >= height) {
+    if (!rect.width || rect.right <= 0 || rect.left >= width || rect.bottom <= 0 || rect.top >= height) {
       moonExclusion = null;
       return;
     }
@@ -122,7 +106,7 @@
   }
 
   function drawMeteor(time, elapsed) {
-    if (currentTheme() !== "dark" || reducedMotion.matches) {
+    if (reducedMotion.matches) {
       meteor = null;
       return;
     }
@@ -214,7 +198,7 @@
   }
 
   function startAnimation() {
-    if (!animationFrame && !reducedMotion.matches && !document.hidden) {
+    if (!animationFrame && isDark() && !reducedMotion.matches && !document.hidden) {
       animationFrame = window.requestAnimationFrame(render);
     }
   }
@@ -233,62 +217,37 @@
     canvas.width = Math.round(width * pixelRatio);
     canvas.height = Math.round(height * pixelRatio);
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-    updateMoonExclusion();
     populateStars();
-    draw(window.performance.now(), 0);
+    refresh();
   }
 
-  function setTheme(theme) {
-    palette = palettes[theme] || palettes.dark;
-    updateMoonExclusion();
-    stars.forEach(function (star) {
-      star.color = Math.floor(Math.random() * palette.length);
-    });
-    draw(window.performance.now(), 0);
-  }
-
-  function handleMotionChange() {
-    if (reducedMotion.matches) {
-      stopAnimation();
-      draw(window.performance.now(), 0);
-    } else {
-      lastFrame = window.performance.now();
-      startAnimation();
+  // Redraw once and (re)start or stop the loop to match theme, motion
+  // preference and tab visibility.
+  function refresh() {
+    stopAnimation();
+    if (!isDark()) {
+      context.clearRect(0, 0, width, height);
+      return;
     }
+    updateMoonExclusion();
+    lastFrame = window.performance.now();
+    draw(lastFrame, 0);
+    startAnimation();
   }
 
-  palette = palettes[currentTheme()];
   resize();
-  lastFrame = window.performance.now();
-  startAnimation();
 
   window.addEventListener("resize", function () {
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(resize, 120);
   });
   window.addEventListener("scroll", function () {
+    if (!isDark()) return;
     updateMoonExclusion();
-    if (reducedMotion.matches) {
-      draw(window.performance.now(), 0);
-    }
+    if (reducedMotion.matches) draw(window.performance.now(), 0);
   }, { passive: true });
 
-  document.addEventListener("visibilitychange", function () {
-    if (document.hidden) {
-      stopAnimation();
-    } else {
-      lastFrame = window.performance.now();
-      startAnimation();
-    }
-  });
-
-  window.addEventListener("site-theme-change", function (event) {
-    setTheme(event.detail.theme);
-  });
-
-  if (typeof reducedMotion.addEventListener === "function") {
-    reducedMotion.addEventListener("change", handleMotionChange);
-  } else if (typeof reducedMotion.addListener === "function") {
-    reducedMotion.addListener(handleMotionChange);
-  }
+  document.addEventListener("visibilitychange", refresh);
+  window.addEventListener("site-theme-change", refresh);
+  reducedMotion.addEventListener("change", refresh);
 }());

@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 1090" role="img" aria-labelledby="t d" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+<title id="t">MiyaaL.github.io architecture</title>
+<desc id="d">Jekyll turns posts, pages and templates into a static site on GitHub Pages. In the browser, four site-wide scripts run on every page, article and blog pages add their own, and the Plan and Quant apps each split into an app, a pure core and storage, and talk to Supabase. A format checker, a Jekyll build and unit tests run in CI.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#59636e"/></marker><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#245da6"/></marker></defs>
+<rect width="1180" height="1090" fill="#ffffff"/>
+<rect x="20" y="20" width="1140" height="156" rx="10" fill="#f6f8fa" stroke="#c7cdd4"/>
+<text x="38" y="47" font-size="13" font-weight="700" fill="#1c2128" letter-spacing=".06em">1 · SOURCE</text>
+<text x="38" y="66" font-size="12" fill="#59636e">What is written by hand</text>
+<rect x="40" y="84" width="250" height="76" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="52" y="106" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">_posts/  _drafts/</text>
+<text x="52" y="125" font-size="11.5" fill="#59636e">Markdown or HTML + front matter</text>
+<text x="52" y="141" font-size="11.5" fill="#59636e">assets/posts/  (WebP figures)</text>
+<rect x="310" y="84" width="250" height="76" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="322" y="106" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">pages</text>
+<text x="322" y="125" font-size="11.5" fill="#59636e">index, blog/, courses/*/</text>
+<text x="322" y="141" font-size="11.5" fill="#59636e">plan/, quant/, 404</text>
+<rect x="580" y="84" width="280" height="76" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="592" y="106" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">_layouts/  _includes/</text>
+<text x="592" y="125" font-size="11.5" fill="#59636e">default → post, course</text>
+<text x="592" y="141" font-size="11.5" fill="#59636e">head, header, footer, post-card, tag-list</text>
+<rect x="880" y="84" width="260" height="76" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="892" y="106" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">_config.yml</text>
+<text x="892" y="125" font-size="11.5" fill="#59636e">site settings</text>
+<text x="892" y="141" font-size="11.5" fill="#59636e">Supabase URL + public key</text>
+<rect x="20" y="196" width="1140" height="132" rx="10" fill="#f6f8fa" stroke="#c7cdd4"/>
+<text x="38" y="223" font-size="13" font-weight="700" fill="#1c2128" letter-spacing=".06em">2 · BUILD</text>
+<text x="38" y="242" font-size="12" fill="#59636e">GitHub Pages runs Jekyll on every push to main</text>
+<path d="M588 180 V190" fill="none" stroke="#59636e" stroke-width="1.4" marker-end="url(#a)"/>
+<rect x="40" y="256" width="520" height="56" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="52" y="278" font-size="13" font-weight="600" fill="#1c2128">Jekyll</text>
+<text x="52" y="297" font-size="11.5" fill="#59636e">A page lists its own assets in front matter: styles, scripts, supabase</text>
+<rect x="600" y="256" width="540" height="56" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="612" y="278" font-size="13" font-weight="600" fill="#1c2128">static site → miyaal.github.io</text>
+<text x="612" y="297" font-size="11.5" fill="#59636e">HTML, assets/css, assets/js, assets/data/holidays</text>
+<path d="M560 284 H598" fill="none" stroke="#59636e" stroke-width="1.4" marker-end="url(#a)"/>
+<path d="M165 160 V180" fill="none" stroke="#59636e" stroke-width="1.4"/>
+<path d="M435 160 V180" fill="none" stroke="#59636e" stroke-width="1.4"/>
+<path d="M720 160 V180" fill="none" stroke="#59636e" stroke-width="1.4"/>
+<path d="M1010 160 V180" fill="none" stroke="#59636e" stroke-width="1.4"/>
+<path d="M165 180 H1010" fill="none" stroke="#59636e" stroke-width="1.4"/>
+<rect x="20" y="348" width="1140" height="512" rx="10" fill="#f6f8fa" stroke="#c7cdd4"/>
+<text x="38" y="375" font-size="13" font-weight="700" fill="#1c2128" letter-spacing=".06em">3 · BROWSER</text>
+<text x="38" y="394" font-size="12" fill="#59636e">Plain scripts and stylesheets, no bundler. Shared scripts name no page: areas opt in with data-cursor and data-spotlight.</text>
+<text x="40" y="424" font-size="12" font-weight="700" fill="#1c2128">Every page</text>
+<rect x="40" y="434" width="206" height="74" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="52" y="456" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">theme.js</text>
+<text x="52" y="475" font-size="11.5" fill="#59636e">colour scheme and toggle</text>
+<text x="52" y="491" font-size="11.5" fill="#59636e">emits site-theme-change</text>
+<rect x="264" y="434" width="206" height="74" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="276" y="456" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">starfield.js</text>
+<text x="276" y="475" font-size="11.5" fill="#59636e">stars, moon gap, meteor</text>
+<text x="276" y="491" font-size="11.5" fill="#59636e">dark theme only</text>
+<rect x="488" y="434" width="206" height="74" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="500" y="456" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">cursor.js</text>
+<text x="500" y="475" font-size="11.5" fill="#59636e">star-dust trail behind</text>
+<text x="500" y="491" font-size="11.5" fill="#59636e">the CSS cursor dot</text>
+<rect x="712" y="434" width="206" height="74" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="724" y="456" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">enhance.js</text>
+<text x="724" y="475" font-size="11.5" fill="#59636e">reading progress, lightbox,</text>
+<text x="724" y="491" font-size="11.5" fill="#59636e">card spotlight</text>
+<rect x="936" y="434" width="204" height="74" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="948" y="456" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">main.css</text>
+<text x="948" y="475" font-size="11.5" fill="#59636e">tokens, chrome, home</text>
+<text x="948" y="491" font-size="11.5" fill="#59636e">+ post, blog, course,</text>
+<text x="948" y="507" font-size="11.5" fill="#59636e">plan, quant per page</text>
+<path d="M246 471 H262" fill="none" stroke="#245da6" stroke-width="1.4" marker-end="url(#b)"/>
+<text x="254" y="526" font-size="11" fill="#245da6" text-anchor="middle">site-theme-change</text>
+<text x="40" y="560" font-size="12" font-weight="700" fill="#1c2128">Articles and blog</text>
+<rect x="40" y="570" width="206" height="58" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="52" y="592" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">code-blocks.js</text>
+<text x="52" y="611" font-size="11.5" fill="#59636e">header, copy, folding</text>
+<rect x="264" y="570" width="206" height="58" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="276" y="592" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">post-toc.js</text>
+<text x="276" y="611" font-size="11.5" fill="#59636e">contents rail that follows</text>
+<rect x="488" y="570" width="206" height="58" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="500" y="592" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">blog-search.js</text>
+<text x="500" y="611" font-size="11.5" fill="#59636e">search and tag filter</text>
+<rect x="712" y="570" width="206" height="58" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="724" y="592" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">mermaid-init.js</text>
+<text x="724" y="611" font-size="11.5" fill="#59636e">diagrams, follow the theme</text>
+<text x="40" y="668" font-size="12" font-weight="700" fill="#1c2128">Plan  /plan/</text>
+<rect x="40" y="680" width="236" height="150" rx="7" fill="#ffffff" stroke="#245da6" stroke-width="1.6"/>
+<text x="52" y="702" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">plan-app.js</text>
+<text x="52" y="721" font-size="11.5" fill="#59636e">state, rendering, dialogs,</text>
+<text x="52" y="737" font-size="11.5" fill="#59636e">toasts. The only Plan module</text>
+<text x="52" y="753" font-size="11.5" fill="#59636e">that touches the DOM.</text>
+<text x="52" y="769" font-size="11.5" fill="#59636e"></text>
+<text x="52" y="785" font-size="11.5" fill="#59636e">One generated plan per render.</text>
+<rect x="330" y="680" width="250" height="62" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="342" y="702" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">plan-core.js</text>
+<text x="342" y="721" font-size="11.5" fill="#59636e">pure rules: schedule, loads, progress</text>
+<rect x="330" y="768" width="250" height="62" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="342" y="790" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">plan-chart.js</text>
+<text x="342" y="809" font-size="11.5" fill="#59636e">SVG panels drawn from core data</text>
+<rect x="634" y="680" width="196" height="62" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="646" y="702" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">plan-store.js</text>
+<text x="646" y="721" font-size="11.5" fill="#59636e">sign-in, load, save, cache</text>
+<path d="M276 711 H328" fill="none" stroke="#245da6" stroke-width="1.4" marker-end="url(#b)"/>
+<path d="M276 799 H328" fill="none" stroke="#245da6" stroke-width="1.4" marker-end="url(#b)"/>
+<path d="M455 768 V744" fill="none" stroke="#245da6" stroke-width="1.4" marker-end="url(#b)"/>
+<path d="M276 694 H304 V664 H732 V678" fill="none" stroke="#245da6" stroke-width="1.4" marker-end="url(#b)"/>
+<text x="872" y="668" font-size="12" font-weight="700" fill="#1c2128">Quant  /quant/</text>
+<rect x="872" y="680" width="268" height="62" rx="7" fill="#ffffff" stroke="#245da6" stroke-width="1.6"/>
+<text x="884" y="702" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">quant-app.js</text>
+<text x="884" y="721" font-size="11.5" fill="#59636e">tabs, rendering, Supabase client</text>
+<rect x="872" y="768" width="268" height="62" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="884" y="790" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">quant-core.js</text>
+<text x="884" y="809" font-size="11.5" fill="#59636e">pure: normalise and format</text>
+<path d="M1006 742 V766" fill="none" stroke="#245da6" stroke-width="1.4" marker-end="url(#b)"/>
+<rect x="20" y="876" width="1140" height="104" rx="10" fill="#f6f8fa" stroke="#c7cdd4"/>
+<text x="38" y="903" font-size="13" font-weight="700" fill="#1c2128" letter-spacing=".06em">4 · SERVICES</text>
+<rect x="40" y="916" width="236" height="48" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="52" y="938" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">assets/data/holidays</text>
+<text x="52" y="957" font-size="11.5" fill="#59636e">cn-YYYY.json</text>
+<rect x="330" y="916" width="500" height="48" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="342" y="938" font-size="13" font-weight="600" fill="#1c2128">Supabase</text>
+<text x="342" y="957" font-size="11.5" fill="#59636e">GitHub sign-in, Postgres + RLS, RPCs to load and save</text>
+<rect x="872" y="916" width="128" height="48" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="884" y="938" font-size="13" font-weight="600" fill="#1c2128">quant-lab</text>
+<text x="884" y="957" font-size="11.5" fill="#59636e">publishes data</text>
+<rect x="1012" y="916" width="128" height="48" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="1024" y="938" font-size="13" font-weight="600" fill="#1c2128">jsDelivr</text>
+<text x="1024" y="957" font-size="11.5" fill="#59636e">MathJax, Mermaid</text>
+<path d="M158 830 V914" fill="none" stroke="#59636e" stroke-width="1.4" marker-end="url(#a)"/>
+<path d="M732 742 V914" fill="none" stroke="#59636e" stroke-width="1.4" marker-end="url(#a)"/>
+<path d="M872 726 H852 V880 H790 V914" fill="none" stroke="#59636e" stroke-width="1.4" marker-end="url(#a)"/>
+<path d="M872 940 H832" fill="none" stroke="#59636e" stroke-width="1.4" marker-end="url(#a)" stroke-dasharray="5 4"/>
+<rect x="20" y="996" width="1140" height="74" rx="10" fill="#f6f8fa" stroke="#c7cdd4"/>
+<text x="38" y="1023" font-size="13" font-weight="700" fill="#1c2128" letter-spacing=".06em">5 · CHECKS  ·  CI on every push</text>
+<rect x="330" y="1012" width="250" height="46" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="342" y="1034" font-size="13" font-weight="600" fill="#1c2128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">check_blog_format.rb</text>
+<text x="342" y="1053" font-size="11.5" fill="#59636e">post format, typography contract</text>
+<rect x="600" y="1012" width="230" height="46" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="612" y="1034" font-size="13" font-weight="600" fill="#1c2128">jekyll build</text>
+<text x="612" y="1053" font-size="11.5" fill="#59636e">GitHub Pages versions</text>
+<rect x="872" y="1012" width="268" height="46" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+<text x="884" y="1034" font-size="13" font-weight="600" fill="#1c2128">npm test</text>
+<text x="884" y="1053" font-size="11.5" fill="#59636e">node:test + jsdom, from source</text>
+</svg>

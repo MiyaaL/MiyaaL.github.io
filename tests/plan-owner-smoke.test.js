@@ -196,6 +196,7 @@ test('simplified accessory logs preserve legacy data, workout guidance stays foc
   );
   const publicAfterBodyweight = await memory.loadPublic();
   assert(!JSON.stringify(publicAfterBodyweight.record.snapshot).includes("bodyweightEntries"));
+  assert.strictEqual(publicAfterBodyweight.record.version, 3, "the public snapshot is saved with the same version");
   assert.strictEqual(bodyweightDialog.open, false);
 
   const legacyState = JSON.parse(JSON.stringify(bodyweightState.state));

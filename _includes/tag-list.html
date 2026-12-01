@@ -1,0 +1,5 @@
+<ul class="tag-list" aria-label="Tags">
+  {% for tag in include.tags %}
+    <li><a href="{{ '/blog/' | relative_url }}?tag={{ tag | url_encode }}">#{{ tag }}</a></li>
+  {% endfor %}
+</ul>

@@ -138,6 +138,7 @@
     clear(dom.kpis);
     core.KPIS.forEach(function (definition) {
       var tile = element("div", "quant-kpi");
+      tile.setAttribute("data-spotlight", "");
       tile.appendChild(element("dt", "quant-kpi-label", definition.label));
       var hidden = core.metricHidden(definition, snapshot);
       var value = hidden ? "—" : core.formatMetric(definition, snapshot.metrics[definition.key]);
@@ -410,6 +411,7 @@
       ["Open alerts", String(open)]
     ].forEach(function (pair) {
       var tile = element("div", "quant-kpi");
+      tile.setAttribute("data-spotlight", "");
       tile.appendChild(element("dt", "quant-kpi-label", pair[0]));
       tile.appendChild(element("dd", "quant-kpi-value", pair[1]));
       dom.dataKpis.appendChild(tile);

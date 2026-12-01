@@ -247,10 +247,12 @@ test("ticks are clean and cover the range; end labels never collide", () => {
 
 test("the page is wired only into /quant/ and kept out of search", () => {
   const head = read("_includes/head.html");
-  const layout = read("_layouts/default.html");
   const page = read("quant/index.html");
-  assert.match(head, /\{% if page\.quant %\}\s*<meta name="robots" content="noindex, nofollow">/);
-  assert.match(layout, /\{% if page\.quant %\}[\s\S]*quant-core\.js[\s\S]*quant-app\.js[\s\S]*\{% endif %\}/);
+  // Pages declare their own assets; nothing else names the Quant scripts.
+  assert.match(page, /^scripts: \[quant-core, quant-app\]$/m);
+  assert.match(page, /^styles: \[quant\]$/m);
+  assert.doesNotMatch(read("_layouts/default.html") + head, /quant/);
   assert.match(page, /^sitemap: false$/m);
+  assert.match(head, /\{% if page\.sitemap == false %\}\s*<meta name="robots" content="noindex, nofollow">/);
   assert.doesNotMatch(page, /\d+\.\d+%/, "the template ships no figures");
 });

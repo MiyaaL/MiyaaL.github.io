@@ -207,7 +207,6 @@
 
   return {
     createSupabaseAdapter: createSupabaseAdapter,
-    normalizeError: normalizeError,
-    CACHE_KEY: CACHE_KEY
+    normalizeError: normalizeError
   };
 }));

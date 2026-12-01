@@ -5,63 +5,38 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const { createPlanWindow, startPlanApp, settle } = require("./helpers/dom.js");
+const { loadOwnerPage, assessedState, settle } = require("./helpers/dom.js");
+const { stubCanvas, stubFrames, stubMedia } = require("./helpers/browser-stubs.js");
 
 const CSS = fs.readFileSync(path.join(__dirname, "../assets/css/plan.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 async function ownerPage(today, options) {
   const settings = options || {};
-  const { window } = createPlanWindow({ today });
-  const core = window.PlanCore;
-  const state = core.createDefaultState("2026-11-02");
-  Object.assign(state.activeCycle, { status: "active", endDate: "2027-01-29", requestedEndDate: "2027-01-29" });
-  state.activeCycle.bodyweightEntries = [{ date: "2026-11-02", value: 72 }];
-  const lifts = { bench: [90, 100], pullup: [10, 20], squat: [110, 120] };
-  Object.keys(lifts).forEach((key) => {
-    Object.assign(state.activeCycle.lifts[key], {
-      baseline1rm: lifts[key][0], current1rm: lifts[key][0], target1rm: lifts[key][1],
-      assessed1rm: lifts[key][0], assessedOn: "2026-11-01"
-    });
+  let drawn;
+  let frames;
+  const page = await loadOwnerPage({
+    today,
+    state: assessedState,
+    before(window) {
+      // The app asks matchMedia for the mobile layout and for reduced motion.
+      stubMedia(window, [[/reduced-motion/, settings.reducedMotion], [/max-width/, settings.mobile]]);
+      drawn = stubCanvas(window, { available: !settings.noCanvas });
+      frames = stubFrames(window);
+    }
   });
-  // The app asks matchMedia for the mobile layout and for reduced motion.
-  window.matchMedia = (query) => ({
-    matches: /reduced-motion/.test(query) ? Boolean(settings.reducedMotion) : Boolean(settings.mobile),
-    addEventListener() {}, removeEventListener() {}
-  });
-  const drawn = { arcs: 0 };
-  window.HTMLCanvasElement.prototype.getContext = function () {
-    if (settings.noCanvas) return null;
-    return {
-      setTransform() {}, clearRect() {}, beginPath() {}, fill() {}, stroke() {}, moveTo() {}, lineTo() {},
-      arc() { drawn.arcs += 1; }
-    };
-  };
-  let frames = [];
-  let clock = 1000;
-  window.performance.now = () => clock;
-  window.requestAnimationFrame = (callback) => { frames.push(callback); return frames.length; };
-  const memory = window.PlanStore.createMemoryAdapter({ version: 1, state, signedIn: true });
-  window.PlanStore.createSupabaseAdapter = () => memory;
-  startPlanApp(window);
-  await settle(window);
-  const $ = (selector) => window.document.querySelector(selector);
+  const { window, core, memory, $ } = page;
   return {
     window, core, memory, $, drawn,
     canvas: () => $(".plan-celebration"),
-    frames: () => frames.length,
-    tick(ms) {
-      clock += ms;
-      const pending = frames;
-      frames = [];
-      pending.forEach((callback) => callback(clock));
-    },
+    frames: () => frames.pending(),
+    tick: (ms) => frames.tick(ms),
     async open(date) {
       window.document.querySelector('.plan-day[data-plan-date="' + date + '"][data-session-id]').click();
-      await settle(window);
+      await settle();
     },
     async save() {
       $("[data-save-log]").click();
-      await settle(window);
+      await settle();
     }
   };
 }
@@ -100,7 +75,7 @@ test("reaching the goal on a test day throws the larger burst", async () => {
     .find((cell) => /Bench press · Goal test/.test(cell.textContent) || /Goal test/.test(cell.getAttribute("aria-label") || ""));
   assert.ok(testCell, "the bench goal test is on the calendar");
   testCell.click();
-  await settle(page.window);
+  await settle();
   const rows = page.window.document.querySelectorAll("[data-log-set]");
   const last = rows[rows.length - 1];
   last.querySelector("[data-log-weight]").value = "100";
@@ -116,7 +91,7 @@ test("a test day that falls short of the goal gets the normal burst", async () =
   const page = await ownerPage("2027-01-25");
   Array.from(page.window.document.querySelectorAll(".plan-day[data-session-id]"))
     .find((cell) => /Goal test/.test(cell.getAttribute("aria-label") || cell.textContent)).click();
-  await settle(page.window);
+  await settle();
   page.window.document.querySelectorAll("[data-log-set]").forEach((row) => {
     row.querySelector("[data-log-weight]").value = "92.5";
     row.querySelector("[data-log-reps]").value = "1";

@@ -3,28 +3,9 @@
 // "Adjust plan to my training": nothing reshapes the plan until the owner asks.
 const assert = require("node:assert");
 const { test } = require("node:test");
-const { createPlanWindow, startPlanApp, settle, logAsPrescribed, holidays } = require("./helpers/dom.js");
+const { loadOwnerPage, assessedState, settle, logAsPrescribed, holidays } = require("./helpers/dom.js");
 
-async function ownerPage(today, prepare) {
-  const { window } = createPlanWindow({ today });
-  const core = window.PlanCore;
-  let state = core.createDefaultState("2026-11-02");
-  Object.assign(state.activeCycle, { status: "active", endDate: "2027-01-29", requestedEndDate: "2027-01-29" });
-  state.activeCycle.bodyweightEntries = [{ date: "2026-11-02", value: 72 }];
-  const lifts = { bench: [90, 100], pullup: [10, 20], squat: [110, 120] };
-  Object.keys(lifts).forEach((key) => {
-    Object.assign(state.activeCycle.lifts[key], {
-      baseline1rm: lifts[key][0], current1rm: lifts[key][0], target1rm: lifts[key][1],
-      assessed1rm: lifts[key][0], assessedOn: "2026-11-01"
-    });
-  });
-  if (prepare) state = prepare(core, state);
-  const memory = window.PlanStore.createMemoryAdapter({ version: 1, state, signedIn: true });
-  window.PlanStore.createSupabaseAdapter = () => memory;
-  startPlanApp(window);
-  await settle(window);
-  return { window, core, memory, $: (selector) => window.document.querySelector(selector) };
-}
+const ownerPage = (today, prepare) => loadOwnerPage({ today, state: assessedState, prepare });
 
 function logFirstWeek(core, state) {
   const calendars = [holidays(2026), holidays(2027)];
@@ -56,7 +37,7 @@ test("missed sessions are only labelled until the owner adjusts the plan", async
   assert.strictEqual((await page.memory.loadPrivate()).version, 1, "previewing saves nothing");
 
   page.$("[data-plan-review-apply]").click();
-  await settle(page.window);
+  await settle();
   const after = await page.memory.loadPrivate();
   assert.strictEqual(after.version, 2, "confirming saves once");
   assert.strictEqual(page.core.trainingReviewDate(after.state.activeCycle), "2026-11-30");
@@ -72,7 +53,7 @@ test("an adjusted plan can be returned to the programmed line", async () => {
   const clear = page.$("[data-plan-review-clear]");
   assert.strictEqual(clear.hidden, false);
   clear.click();
-  await settle(page.window);
+  await settle();
   const stored = await page.memory.loadPrivate();
   assert.strictEqual(page.core.trainingReviewDate(stored.state.activeCycle), null);
   page.window.close();

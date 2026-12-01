@@ -1,17 +1,18 @@
 "use strict";
 
-// Article and card enhancements: reading progress, image lightbox, code block
-// headers with folding, the card spotlight, and the contents rail that follows.
+// Article and card enhancements (enhance.js), code blocks (code-blocks.js) and
+// the contents rail that follows the reader.
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { JSDOM } = require("jsdom");
+const { stubFrames, stubMedia } = require("./helpers/browser-stubs.js");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
 const ENHANCE = read("assets/js/enhance.js");
-const MAIN = read("assets/js/main.js");
+const CODE_BLOCKS = read("assets/js/code-blocks.js");
 
 const longCode = Array.from({ length: 45 }, (_, index) => "line " + (index + 1)).join("\n");
 
@@ -27,28 +28,22 @@ function page(options) {
       <pre><code class="language-mermaid">graph TD</code></pre>
     </div></article>` : "";
   const dom = new JSDOM(`<!doctype html><html data-theme="dark"><body>
-    <a class="series-card" id="card" href="/courses/"><span id="card-title">Series</span></a>
+    <a class="series-card" id="card" href="/courses/" data-spotlight><span id="card-title">Series</span></a>
     <p id="outside">outside</p>${article}</body></html>`, { runScripts: "outside-only", pretendToBeVisual: true });
   const { window } = dom;
-  window.matchMedia = (query) => ({
-    matches: /reduced-motion/.test(query) ? settings.reduced : settings.fine,
-    addEventListener() {}, removeEventListener() {}
-  });
-  let frames = [];
-  window.requestAnimationFrame = (callback) => { frames.push(callback); return frames.length; };
-  const dialogs = window.HTMLDialogElement && window.HTMLDialogElement.prototype;
-  if (dialogs) {
-    dialogs.showModal = function () { this.setAttribute("open", ""); };
-    dialogs.close = function () { this.removeAttribute("open"); this.dispatchEvent(new window.Event("close")); };
-  }
+  stubMedia(window, [[/reduced-motion/, settings.reduced], [/pointer: fine/, settings.fine]]);
+  const frames = stubFrames(window, 0);
+  const dialogs = window.HTMLDialogElement.prototype;
+  dialogs.showModal = function () { this.setAttribute("open", ""); };
+  dialogs.close = function () { this.removeAttribute("open"); this.dispatchEvent(new window.Event("close")); };
   window.Element.prototype.scrollIntoView = function () { window.__scrolledTo = this; };
-  window.eval(MAIN.replace(/var searchInput[\s\S]*$/, "}());"));
+  window.eval(CODE_BLOCKS);
   window.eval(ENHANCE);
   return {
     window,
     $: (selector) => window.document.querySelector(selector),
     $$: (selector) => Array.from(window.document.querySelectorAll(selector)),
-    flush: () => { const pending = frames; frames = []; pending.forEach((callback) => callback(0)); },
+    flush: () => frames.tick(0),
     move: (id, x, y, pointerType) => {
       const event = new window.Event("pointermove", { bubbles: true });
       Object.assign(event, { clientX: x, clientY: y, pointerType: pointerType || "mouse" });
@@ -168,7 +163,7 @@ test("the spotlight follows the mouse over a card and switches off elsewhere", (
 });
 
 test("the contents rail itself is the sticky element", () => {
-  const css = read("assets/css/post-toc.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  const css = read("assets/css/post.css").replace(/\/\*[\s\S]*?\*\//g, "");
   const rule = (selector) => {
     const match = css.match(new RegExp("(?:^|\\})\\s*" + selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\{([^}]*)\\}"));
     return match ? match[1] : "";
@@ -187,11 +182,13 @@ test("the contents rail itself is the sticky element", () => {
   assert.doesNotMatch(script, /scrollIntoView/, "revealing the entry must never scroll the page itself");
 });
 
-test("meteors stay off the light theme and reduced motion, one at a time", () => {
-  const source = read("assets/js/starfield.js");
-  assert.match(source, /if \(currentTheme\(\) !== "dark" \|\| reducedMotion\.matches\) \{\s*meteor = null;/);
-  assert.match(source, /METEOR_GAP = \[(\d+), (\d+)\]/);
-  const gap = source.match(/METEOR_GAP = \[(\d+), (\d+)\]/).slice(1).map(Number);
-  assert.ok(gap[0] >= 15000 && gap[1] > gap[0], "a long quiet gap between meteors");
-  assert.match(source, /if \(!meteor\) \{\s*if \(time < nextMeteorAt\) return;/, "a new one waits for the last to finish");
+test("each module has one job and site scripts share nothing but the theme event", () => {
+  const theme = read("assets/js/theme.js");
+  assert.match(theme, /new CustomEvent\("site-theme-change"/);
+  assert.doesNotMatch(theme, /copy-code|post-search/, "theme.js only handles the theme");
+  assert.doesNotMatch(ENHANCE, /copy-code|code-header/, "code blocks are built in one place");
+  assert.match(read("blog/index.html"), /^scripts: \[blog-search\]$/m, "search is loaded by the page that has the form");
+  assert.match(read("_layouts/post.html"), /^scripts: \[code-blocks, post-toc\]$/m);
+  const layout = read("_layouts/default.html");
+  assert.doesNotMatch(layout, /page\.(plan|quant)\b/, "the layout loads what pages declare, not per-page flags");
 });

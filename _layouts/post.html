@@ -1,5 +1,7 @@
 ---
 layout: default
+styles: [post]
+scripts: [code-blocks, post-toc]
 ---
 <article class="post" lang="{{ page.lang | default: 'zh-CN' }}">
   <header class="post-header container post-container">
@@ -24,11 +26,7 @@ layout: default
       {% endif %}
       {% if page.tags and page.tags.size > 0 %}
         <span aria-hidden="true">·</span>
-        <ul class="tag-list" aria-label="Tags">
-          {% for tag in page.tags %}
-            <li><a href="{{ '/blog/' | relative_url }}?tag={{ tag | url_encode }}">#{{ tag }}</a></li>
-          {% endfor %}
-        </ul>
+        {% include tag-list.html tags=page.tags %}
       {% endif %}
     </div>
   </header>
@@ -50,4 +48,3 @@ layout: default
     </div>
   </div>
 </article>
-<script src="{{ '/assets/js/post-toc.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
