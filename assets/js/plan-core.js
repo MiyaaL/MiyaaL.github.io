@@ -246,18 +246,29 @@
     return Object.is(rounded, -0) ? 0 : rounded;
   }
 
-  function todayInShanghai(now) {
-    var date = now || new Date();
-    try {
-      return new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Shanghai",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit"
-      }).format(date);
-    } catch (_) {
-      return date.toISOString().slice(0, 10);
-    }
+  var SHANGHAI_DAY = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  });
+
+  function todayInShanghai() {
+    return SHANGHAI_DAY.format(new Date());
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  // "72.5", "100": a load or 1RM without its unit.
+  function formatNumber(value) {
+    return Number(value).toFixed(1).replace(/\.0$/, "");
   }
 
   function createDefaultState(startDate) {
@@ -2220,6 +2231,135 @@
     return lines.join("\r\n") + "\r\n";
   }
 
+  // ---- Read models for the page: what the tiles, the chart and the review
+  // dialog show. They are derived from a generated plan and never change it.
+
+  function optionalNumber(value) {
+    if (value == null || value === "") return null;
+    var number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+
+  // The programmed reference of one lift as dated points, starting at the
+  // cycle's starting 1RM. Null when the lift has no start or goal.
+  function programmedReference(plan, liftKey) {
+    var cycle = plan.cycle;
+    var lift = (cycle.lifts && cycle.lifts[liftKey]) || {};
+    var start = optionalNumber(lift.baseline1rm);
+    if (start == null) start = optionalNumber(lift.current1rm);
+    var goal = optionalNumber(lift.target1rm);
+    if (start == null || goal == null) return null;
+    var byDay = {};
+    byDay[cycle.startDate] = { date: cycle.startDate, value: start, phaseLabel: null, isStart: true };
+    (plan.sessions || []).forEach(function (session) {
+      var workout = session.workout || {};
+      var value = optionalNumber(workout.planned1rm);
+      if (workout.liftKey !== liftKey || value == null || session.date === cycle.startDate || !session.date) return;
+      byDay[session.date] = {
+        date: session.date,
+        value: value,
+        phaseLabel: session.phase && session.phase.label ? session.phase.label : null,
+        isStart: false
+      };
+    });
+    return {
+      start: start,
+      goal: goal,
+      points: Object.keys(byDay).sort().map(function (date) { return byDay[date]; })
+    };
+  }
+
+  // Where that reference stands on a given day, interpolated between sessions
+  // and rounded to 0.1 kg. Null outside the cycle.
+  function programmedReferenceOn(plan, liftKey, date) {
+    var cycle = plan.cycle;
+    var reference = programmedReference(plan, liftKey);
+    if (!reference || !date || date < cycle.startDate || date > cycle.endDate) return null;
+    var before = null;
+    var after = null;
+    reference.points.forEach(function (point) {
+      if (point.date <= date) before = point;
+      else if (!after) after = point;
+    });
+    var value;
+    if (before && before.date === date) {
+      value = before.value;
+    } else if (before && after) {
+      var span = Math.max(1, daysBetween(before.date, after.date));
+      value = before.value + (after.value - before.value) * daysBetween(before.date, date) / span;
+    } else {
+      value = before ? before.value : after.value;
+    }
+    return Math.round(value * 10) / 10;
+  }
+
+  // One lift's standing against its goal. `reference` is the programmed 1RM
+  // today, or null when there is nothing to compare with (archived cycles).
+  function liftProgress(cycle, liftKey, reference) {
+    var lift = cycle.lifts[liftKey] || {};
+    var hasCurrent = lift.current1rm != null && lift.current1rm !== "";
+    var hasTarget = lift.target1rm != null && lift.target1rm !== "";
+    var current = Number(lift.current1rm || 0);
+    var target = Number(lift.target1rm || 0);
+    var start = lift.baseline1rm == null || lift.baseline1rm === "" ? current : Number(lift.baseline1rm);
+    var share = function (value) {
+      return target > start
+        ? Math.min(100, Math.max(0, (value - start) / (target - start) * 100))
+        : (hasTarget && value >= target ? 100 : 0);
+    };
+    var progress = {
+      hasCurrent: hasCurrent,
+      hasTarget: hasTarget,
+      current: current,
+      target: target,
+      percentage: share(current),
+      marker: reference == null ? null : share(reference),
+      status: null,
+      gap: 0
+    };
+    if (hasCurrent && hasTarget) {
+      // Loads are rounded to 2.5 kg, so a gap smaller than half a kilogram is noise.
+      progress.gap = reference == null ? 0 : Math.round((reference - current) * 10) / 10;
+      if (current >= target) progress.status = "reached";
+      else if (reference != null && progress.gap >= 0.5) progress.status = "behind";
+      else if (reference != null) progress.status = "on-track";
+    }
+    return progress;
+  }
+
+  // A goal test counts as reached when a completed single is at or above the target.
+  function reachedGoal(cycle, session, sets) {
+    var phase = session.phase && session.phase.key;
+    var workout = session.workout || {};
+    if (!session.isTest && phase !== "test" && phase !== "retry") return false;
+    var target = optionalNumber((cycle.lifts[workout.liftKey] || {}).target1rm);
+    if (target == null) return false;
+    return sets.some(function (set) {
+      return set.completed && set.reps >= 1 && Number(set.weight) >= target - 1e-9;
+    });
+  }
+
+  function describeWorkSets(session) {
+    var workout = session.workout || {};
+    return (workout.workSets || []).map(function (set) {
+      return set.sets + "×" + set.reps + " @ " + formatLoad(set.loadKg, workout.liftKey);
+    }).join(", ") || "—";
+  }
+
+  // Sessions from `today` on whose prescription or phase differs between two plans.
+  function reviewChanges(beforePlan, afterPlan, today) {
+    var previous = {};
+    beforePlan.sessions.forEach(function (session) { previous[session.id] = session; });
+    return afterPlan.sessions.filter(function (session) {
+      var old = previous[session.id];
+      return old && session.date >= today && session.status === "planned" &&
+        (describeWorkSets(old) !== describeWorkSets(session) ||
+          (old.phase || {}).label !== (session.phase || {}).label);
+    }).map(function (session) {
+      return { session: session, old: previous[session.id] };
+    });
+  }
+
   function formatLoad(value, liftKey) {
     var load = asNumber(value, 0);
     if (liftKey === "pullup") {
@@ -2265,6 +2405,16 @@
     generateIcs: generateIcs,
     roundLoad: roundLoad,
     formatLoad: formatLoad,
+    programmedReference: programmedReference,
+    programmedReferenceOn: programmedReferenceOn,
+    liftProgress: liftProgress,
+    reachedGoal: reachedGoal,
+    describeWorkSets: describeWorkSets,
+    reviewChanges: reviewChanges,
+    formatNumber: formatNumber,
+    escapeHtml: escapeHtml,
+    deepClone: deepClone,
+    todayInShanghai: todayInShanghai,
     addDays: addDays,
     daysBetween: daysBetween,
     isoWeekday: isoWeekday,

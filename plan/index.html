@@ -3,7 +3,9 @@ layout: default
 title: Plan
 description: "Training schedules, strength progress, and cycle goals."
 permalink: /plan/
-plan: true
+styles: [plan, plan-chart]
+scripts: [plan-core, plan-store, plan-chart, plan-app]
+supabase: true
 lang: en
 ---
 <section class="plan-hero" lang="en">
@@ -24,6 +26,7 @@ lang: en
   <div
     class="container plan-app"
     data-plan-app
+    data-cursor="system"
     data-supabase-url="{{ site.plan.supabase_url | default: '' | escape }}"
     data-supabase-key="{{ site.plan.supabase_publishable_key | default: '' | escape }}"
     data-holiday-base="{{ '/assets/data/holidays/' | relative_url }}"

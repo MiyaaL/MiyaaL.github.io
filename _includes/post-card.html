@@ -1,5 +1,5 @@
 {% assign post = include.post %}
-{% assign post_description = post.description | default: post.excerpt | strip_html | normalize_whitespace %}
+{% assign post_description = post.description | strip_html | normalize_whitespace %}
 {% assign searchable_description = post_description | append: " " | append: post.category | append: " " | append: post.series %}
 <article
   class="post-entry{% if include.filterable %} filterable-post{% endif %}"
@@ -23,11 +23,7 @@
     <h3 lang="{{ post_lang }}"><a href="{{ post.url | relative_url }}">{{ post.title }}</a></h3>
     <p lang="{{ post_lang }}">{{ post_description | truncate: 160 }}</p>
     {% if post.tags and post.tags.size > 0 %}
-      <ul class="tag-list" aria-label="Tags">
-        {% for tag in post.tags %}
-          <li><a href="{{ '/blog/' | relative_url }}?tag={{ tag | url_encode }}">#{{ tag }}</a></li>
-        {% endfor %}
-      </ul>
+      {% include tag-list.html tags=post.tags %}
     {% endif %}
   </div>
 </article>

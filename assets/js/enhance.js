@@ -1,15 +1,13 @@
 // Small page enhancements that sit on top of the static HTML:
 //   - a reading-progress bar on articles,
 //   - click-to-enlarge for article images,
-//   - a header with the language name on code blocks, and folding for long ones,
 //   - a soft spotlight that follows the mouse across cards.
 // Each one is independent and does nothing on pages that lack its markup.
 (function () {
   "use strict";
 
   var root = document.documentElement;
-  var reducedMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
-  var finePointer = window.matchMedia ? window.matchMedia("(hover: hover) and (pointer: fine)") : { matches: false };
+  var finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
 
   // ---- Reading progress ---------------------------------------------------
   function initProgress() {
@@ -48,8 +46,8 @@
 
   // ---- Image lightbox -----------------------------------------------------
   function initLightbox() {
-    var images = Array.prototype.slice.call(document.querySelectorAll(".post-content img"));
-    if (!images.length || typeof HTMLDialogElement === "undefined") return;
+    var images = document.querySelectorAll(".post-content img");
+    if (!images.length) return;
 
     var dialog = document.createElement("dialog");
     dialog.className = "lightbox";
@@ -98,84 +96,9 @@
     });
   }
 
-  // ---- Code block headers -------------------------------------------------
-  var LANGUAGE_NAMES = {
-    js: "JavaScript", javascript: "JavaScript", ts: "TypeScript", typescript: "TypeScript",
-    py: "Python", python: "Python", cpp: "C++", "c++": "C++", c: "C", cuda: "CUDA",
-    sh: "Shell", bash: "Shell", shell: "Shell", zsh: "Shell", console: "Console",
-    yaml: "YAML", yml: "YAML", json: "JSON", toml: "TOML", html: "HTML", css: "CSS",
-    sql: "SQL", rust: "Rust", go: "Go", java: "Java", ruby: "Ruby", rb: "Ruby",
-    markdown: "Markdown", md: "Markdown", diff: "Diff", text: "Text", plaintext: "Text", txt: "Text",
-    latex: "LaTeX", tex: "LaTeX", makefile: "Makefile", dockerfile: "Dockerfile", asm: "Assembly"
-  };
-  var FOLD_AFTER_LINES = 30;
-  var FOLDED_LINES = 14;
-
-  function languageOf(frame, pre) {
-    var holders = [frame, pre, pre.querySelector("code")];
-    for (var index = 0; index < holders.length; index += 1) {
-      var match = holders[index] && String(holders[index].className).match(/(?:^|\s)language-([\w+#-]+)/);
-      if (match) return match[1].toLowerCase();
-    }
-    return "";
-  }
-
-  function initCodeBlocks() {
-    var frames = Array.prototype.slice.call(document.querySelectorAll(".post-content .highlighter-rouge, .post-content .code-frame"));
-    frames.forEach(function (frame, frameIndex) {
-      var pre = frame.querySelector("pre");
-      if (!pre || frame.querySelector(".code-header") || pre.classList.contains("mermaid")) return;
-      var language = languageOf(frame, pre);
-      if (language === "mermaid") return;
-
-      var header = document.createElement("div");
-      header.className = "code-header";
-      var label = document.createElement("span");
-      label.className = "code-language";
-      label.textContent = LANGUAGE_NAMES[language] || (language ? language : "Code");
-      header.appendChild(label);
-      var tools = document.createElement("span");
-      tools.className = "code-tools";
-      header.appendChild(tools);
-
-      // The copy button already exists (main.js); it moves into the header.
-      var copy = frame.querySelector(".copy-code");
-      if (copy) tools.appendChild(copy);
-      frame.insertBefore(header, frame.firstChild);
-      frame.classList.add("has-code-header");
-
-      var lines = pre.textContent.replace(/\n$/, "").split("\n").length;
-      if (lines <= FOLD_AFTER_LINES) return;
-      var body = pre.closest(".highlight") || pre;
-      if (!body.id) body.id = "code-block-" + (frameIndex + 1);
-      var fold = document.createElement("button");
-      fold.type = "button";
-      fold.className = "code-fold";
-      fold.setAttribute("aria-controls", body.id);
-      tools.insertBefore(fold, tools.firstChild);
-      frame.style.setProperty("--code-folded-lines", String(FOLDED_LINES));
-
-      function setFolded(folded) {
-        frame.classList.toggle("is-folded", folded);
-        fold.setAttribute("aria-expanded", folded ? "false" : "true");
-        fold.textContent = folded ? "Show all " + lines + " lines" : "Collapse";
-      }
-      fold.addEventListener("click", function () {
-        var folding = !frame.classList.contains("is-folded");
-        setFolded(folding);
-        // Collapsing a block that extends above the window would otherwise
-        // leave the reader somewhere further down the page.
-        if (folding && frame.getBoundingClientRect().top < 0) {
-          frame.scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "auto" : "smooth" });
-        }
-      });
-      setFolded(true);
-    });
-  }
-
   // ---- Card spotlight -----------------------------------------------------
-  // Raised cards only: each has its own border, radius and background.
-  var SPOTLIGHT = ".series-card, .plan-progress-item, .plan-chart-panel, .quant-kpi, [data-spotlight]";
+  // Cards opt in with a data-spotlight attribute; this script knows no page.
+  var SPOTLIGHT = "[data-spotlight]";
 
   function initSpotlight() {
     if (!finePointer.matches) return;
@@ -193,7 +116,7 @@
 
     document.addEventListener("pointermove", function (event) {
       if (event.pointerType && event.pointerType !== "mouse") return;
-      var card = event.target && event.target.closest ? event.target.closest(SPOTLIGHT) : null;
+      var card = event.target.closest(SPOTLIGHT);
       if (card !== current) {
         if (current) current.classList.remove("is-spotlit");
         current = card;
@@ -210,12 +133,12 @@
     });
   }
 
-  [initProgress, initLightbox, initCodeBlocks, initSpotlight].forEach(function (init) {
+  [initProgress, initLightbox, initSpotlight].forEach(function (init) {
     try {
       init();
     } catch (error) {
       // One enhancement failing must not take the others, or the page, with it.
-      if (window.console && console.error) console.error("Enhancement failed:", error);
+      console.error("Enhancement failed:", error);
     }
   });
 }());

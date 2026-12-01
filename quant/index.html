@@ -3,7 +3,9 @@ layout: default
 title: Quant
 description: "Private paper-trading dashboard for quant-lab."
 permalink: /quant/
-quant: true
+styles: [quant]
+scripts: [quant-core, quant-app]
+supabase: true
 sitemap: false
 lang: en
 ---
@@ -26,6 +28,7 @@ lang: en
   <div
     class="container quant-app"
     data-quant-app
+    data-cursor="system"
     data-supabase-url="{{ site.plan.supabase_url | default: '' | escape }}"
     data-supabase-key="{{ site.plan.supabase_publishable_key | default: '' | escape }}"
   >

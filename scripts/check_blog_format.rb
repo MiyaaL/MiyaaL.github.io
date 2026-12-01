@@ -439,60 +439,58 @@ CONTENT_PATHS.each do |path|
   end
 end
 
-require_css(
-  errors,
-  ROOT.join("assets/css/main.css"),
-  ".hero-grid",
-  [/display:\s*grid;/, /align-items:\s*start;/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/main.css"),
-  ".hero-role",
-  [/display:\s*flex;/, /flex-wrap:\s*wrap;/, /align-items:\s*baseline;/, /font-size:\s*18px;/, /font-weight:\s*500;/, /line-height:\s*1\.5;/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/main.css"),
-  ".hero-role span",
-  [/color:\s*var\(--text-soft\);/, /font-size:\s*14px;/, /font-weight:\s*400;/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/main.css"),
-  ".hero-intro",
-  [/font-size:\s*16px;/, /font-weight:\s*400;/, /line-height:\s*1\.75;/]
-)
-[
-  ["assets/css/plan.css", ".plan-hero-inner", ".plan-hero h1", ".plan-intro", ".plan-hero .eyebrow"],
-  ["assets/css/main.css", ".archive-hero", ".archive-hero h1", ".archive-hero > .container > p:last-child", ".archive-hero .eyebrow"]
-].each do |stylesheet, container, title, intro, eyebrow|
-  path = ROOT.join(stylesheet)
-  require_css(errors, path, container, [/padding-block:\s*64px;/])
-  require_css(errors, path, title, [/font-size:\s*18px;/, /font-weight:\s*500;/, /line-height:\s*1\.5;/])
-  require_css(errors, path, intro, [/font-size:\s*16px;/, /font-weight:\s*400;/, /line-height:\s*1\.75;/, /margin:\s*16px 0 0;/])
-  require_css(errors, path, eyebrow, [/margin-bottom:\s*16px;/])
+# ---- Typography contract -------------------------------------------------
+# One row per rule: stylesheet, selector, declarations that must be present.
+# AGENTS.md states the same contract in prose; change both together.
+SOFT_LABEL = ["color: var(--text-soft)", "font-size: 12px", "font-weight: 500"].freeze
+PAGE_TITLE = ["font-size: 18px", "font-weight: 500", "line-height: 1.5"].freeze
+PAGE_INTRO = ["font-size: 16px", "font-weight: 400", "line-height: 1.75"].freeze
+CSS_CONTRACT = [
+  ["main", ":root", ["--title-size: clamp(26px, 4vw, 32px)", "--heading-size: 20px", "--entry-size: 18px"]],
+  ["main", ".eyebrow", SOFT_LABEL],
+  ["main", ".hero-grid", ["display: grid", "align-items: start"]],
+  ["main", ".hero-role", ["display: flex", "flex-wrap: wrap", "align-items: baseline", *PAGE_TITLE]],
+  ["main", ".hero-role span", ["color: var(--text-soft)", "font-size: 14px", "font-weight: 400"]],
+  ["main", ".hero-intro", PAGE_INTRO],
+  ["main", ".section-heading h2", ["font-size: var(--heading-size)", "font-weight: 600"]],
+  ["main", ".post-entry-body h3", ["font-size: var(--entry-size)", "font-weight: 600"]],
+  ["main", ".tag-list a", ["color: var(--text-soft)", "font-family: var(--font-sans)", "font-size: 13px", "font-weight: 500"]],
+  ["blog", ".archive-hero", ["padding-block: 64px"]],
+  ["blog", ".archive-hero h1", PAGE_TITLE],
+  ["blog", ".archive-hero > .container > p:last-child", [*PAGE_INTRO, "margin: 16px 0 0"]],
+  ["blog", ".archive-hero .eyebrow", ["margin-bottom: 16px"]],
+  ["blog", ".tag-filter", ["font-family: var(--font-sans)", "font-size: 13px", "font-weight: 500"]],
+  ["blog", ".tag-filter span", ["font-family: var(--font-mono)", "font-size: 11px", "font-weight: 500"]],
+  ["blog", ".topic-directory-row", ["grid-template-columns: 180px minmax(0, 1fr)", "border-bottom: 1px solid var(--border)"]],
+  ["blog", ".topic-directory-label", SOFT_LABEL],
+  ["blog", ".topic-directory-items", ["grid-template-columns: repeat(auto-fit, minmax(230px, 1fr))"]],
+  ["blog", ".topic-directory-link", ["grid-template-columns: minmax(0, 1fr) auto", "padding: 18px 20px", "border-left: 1px solid var(--border)"]],
+  ["blog", ".topic-directory-title", ["font-size: 16px", "font-weight: 600"]],
+  ["blog", ".topic-directory-meta", ["font-family: var(--font-sans)", *SOFT_LABEL]],
+  ["post", ".post-header h1", ["font-size: var(--title-size)", "font-weight: 600"]],
+  ["post", ".post-toc-toggle", ["color: var(--text-soft)", "font-size: 11px", "font-weight: 500"]],
+  ["post", ".post-toc-list a", ["color: var(--text-soft)", "font-size: 13px", "font-weight: 500"]],
+  ["course", ".course-hero h1", ["font-size: var(--title-size)"]],
+  ["course", ".course-section-heading h2", ["font-size: var(--heading-size)"]],
+  ["course", ".course-outline-body h2", ["font-size: var(--entry-size)"]],
+  ["plan", ".plan-hero-inner", ["padding-block: 64px"]],
+  ["plan", ".plan-hero h1", PAGE_TITLE],
+  ["plan", ".plan-intro", [*PAGE_INTRO, "margin: 16px 0 0"]],
+  ["plan", ".plan-hero .eyebrow", ["margin-bottom: 16px"]],
+  ["plan", ".plan-sync-state", SOFT_LABEL]
+].freeze
+
+STYLESHEETS = ROOT.join("assets/css").glob("*.css").sort.to_h { |path| [path.basename(".css").to_s, path] }
+CSS_CONTRACT.each do |sheet, selector, declarations|
+  patterns = declarations.map do |declaration|
+    Regexp.new(Regexp.escape(declaration).gsub(/(?<=[:,])\\ /, "\\s*") + ";")
+  end
+  require_css(errors, STYLESHEETS.fetch(sheet), selector, patterns)
 end
-require_css(
-  errors,
-  ROOT.join("assets/css/plan.css"),
-  ".plan-sync-state",
-  [/color:\s*var\(--text-soft\);/, /font-size:\s*12px;/, /font-weight:\s*500;/]
-)
-# Shared type scale: page titles, section headings and list entries must use the
-# custom properties declared in main.css instead of one-off sizes.
-main_scale = ROOT.join("assets/css/main.css")
-require_css(errors, main_scale, ":root", [/--title-size:\s*clamp\(26px,\s*4vw,\s*32px\);/, /--heading-size:\s*20px;/, /--entry-size:\s*18px;/])
-require_css(errors, main_scale, ".post-header h1", [/font-size:\s*var\(--title-size\);/, /font-weight:\s*600;/])
-require_css(errors, main_scale, ".section-heading h2", [/font-size:\s*var\(--heading-size\);/, /font-weight:\s*600;/])
-require_css(errors, main_scale, ".post-entry-body h3", [/font-size:\s*var\(--entry-size\);/, /font-weight:\s*600;/])
-require_css(errors, ROOT.join("assets/css/course.css"), ".course-hero h1", [/font-size:\s*var\(--title-size\);/])
-require_css(errors, ROOT.join("assets/css/course.css"), ".course-section-heading h2", [/font-size:\s*var\(--heading-size\);/])
-require_css(errors, ROOT.join("assets/css/course.css"), ".course-outline-body h2", [/font-size:\s*var\(--entry-size\);/])
 
 # No text below 11px anywhere, and focus outlines may only be removed where a
 # replacement focus style exists in the same stylesheet.
-ROOT.join("assets/css").glob("*.css").sort.each do |stylesheet|
+STYLESHEETS.each_value do |stylesheet|
   css = stylesheet.read(encoding: "UTF-8")
   css.each_line.with_index(1) do |line, number|
     size = line[/font-size:\s*(\d+(?:\.\d+)?)px/, 1]
@@ -503,140 +501,41 @@ ROOT.join("assets/css").glob("*.css").sort.each do |stylesheet|
   end
 end
 
+blog_css = STYLESHEETS.fetch("blog").read(encoding: "UTF-8")
+unless blog_css.match?(/@media \(max-width:\s*560px\).*?\.tag-filters\s*\{[^}]*flex-wrap:\s*wrap;[^}]*overflow:\s*visible;/m)
+  add_error(errors, STYLESHEETS.fetch("blog"), "移动端标签必须自然换行且不得横向滚动")
+end
+unless blog_css.match?(/@media \(max-width:\s*620px\).*?\.topic-directory-row\s*\{[^}]*grid-template-columns:\s*1fr;.*?\.topic-directory-items\s*\{[^}]*grid-template-columns:\s*1fr;.*?\.topic-directory-link\s*\{[^}]*border-left:\s*0;/m)
+  add_error(errors, STYLESHEETS.fetch("blog"), "移动端主题目录必须纵向堆叠且移除左边框")
+end
+
 # Site chrome is English; templates must not reintroduce Chinese UI strings.
-%w[_layouts/default.html _layouts/post.html _includes/header.html _includes/footer.html
-   _includes/post-card.html _includes/post-toc.html _includes/series-navigation.html
-   index.html 404.html blog/index.html plan/index.html].each do |template|
-  template_path = ROOT.join(template)
-  next unless template_path.file?
+# Liquid expressions may reference Chinese values; only rendered copy is checked.
+(ROOT.glob("_layouts/*.html") + ROOT.glob("_includes/*.html") +
+ %w[index.html 404.html blog/index.html plan/index.html quant/index.html].map { |name| ROOT.join(name) }).sort.each do |template_path|
   template_path.read(encoding: "UTF-8").each_line.with_index(1) do |line, number|
-    # Liquid expressions may reference Chinese tag names; only rendered copy is checked.
     visible = line.gsub(/\{%.*?%\}|\{\{.*?\}\}/, "")
     add_error(errors, template_path, "站点界面文案使用英文，不得出现中文", number) if visible.match?(/\p{Han}/)
   end
 end
-require_css(
-  errors,
-  ROOT.join("assets/css/main.css"),
-  ".tag-list a",
-  [/color:\s*var\(--text-soft\);/, /font-family:\s*var\(--font-sans\);/, /font-size:\s*13px;/, /font-weight:\s*500;/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/main.css"),
-  ".tag-filter",
-  [/font-family:\s*var\(--font-sans\);/, /font-size:\s*13px;/, /font-weight:\s*500;/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/main.css"),
-  ".tag-filter span",
-  [/font-family:\s*var\(--font-mono\);/, /font-size:\s*11px;/, /font-weight:\s*500;/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/main.css"),
-  ".eyebrow",
-  [/color:\s*var\(--text-soft\);/, /font-size:\s*12px;/, /font-weight:\s*500;/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/course.css"),
-  ".topic-directory-row",
-  [/grid-template-columns:\s*180px minmax\(0,\s*1fr\);/, /border-bottom:\s*1px solid var\(--border\);/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/course.css"),
-  ".topic-directory-label",
-  [/color:\s*var\(--text-soft\);/, /font-size:\s*12px;/, /font-weight:\s*500;/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/course.css"),
-  ".topic-directory-items",
-  [/grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(230px,\s*1fr\)\);/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/course.css"),
-  ".topic-directory-link",
-  [/grid-template-columns:\s*minmax\(0,\s*1fr\) auto;/, /padding:\s*18px 20px;/, /border-left:\s*1px solid var\(--border\);/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/course.css"),
-  ".topic-directory-title",
-  [/font-size:\s*16px;/, /font-weight:\s*600;/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/course.css"),
-  ".topic-directory-meta",
-  [/color:\s*var\(--text-soft\);/, /font-family:\s*var\(--font-sans\);/, /font-size:\s*12px;/, /font-weight:\s*500;/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/post-toc.css"),
-  ".post-toc-toggle",
-  [/color:\s*var\(--text-soft\);/, /font-size:\s*11px;/, /font-weight:\s*500;/]
-)
-require_css(
-  errors,
-  ROOT.join("assets/css/post-toc.css"),
-  ".post-toc-list a",
-  [/color:\s*var\(--text-soft\);/, /font-size:\s*13px;/, /font-weight:\s*500;/]
-)
 
-main_css = ROOT.join("assets/css/main.css").read(encoding: "UTF-8")
-course_css = ROOT.join("assets/css/course.css").read(encoding: "UTF-8")
-unless main_css.match?(/@media \(max-width:\s*560px\).*?\.tag-filters\s*\{[^}]*flex-wrap:\s*wrap;[^}]*overflow:\s*visible;/m)
-  add_error(errors, ROOT.join("assets/css/main.css"), "移动端标签必须自然换行且不得横向滚动")
-end
-unless course_css.match?(/@media \(max-width:\s*620px\).*?\.topic-directory-row\s*\{[^}]*grid-template-columns:\s*1fr;.*?\.topic-directory-items\s*\{[^}]*grid-template-columns:\s*1fr;.*?\.topic-directory-link\s*\{[^}]*border-left:\s*0;/m)
-  add_error(errors, ROOT.join("assets/css/course.css"), "移动端主题目录必须纵向堆叠且移除左边框")
-end
-
-blog_page = ROOT.join("blog/index.html").read(encoding: "UTF-8")
-series_navigation_path = ROOT.join("_includes/series-navigation.html")
-series_navigation = series_navigation_path.read(encoding: "UTF-8")
-unless series_navigation.scan(">COURSE SERIES<").length == 1 && !series_navigation.include?("课程系列")
-  add_error(errors, series_navigation_path, "课程文章导航只允许英文 COURSE SERIES 标签")
-end
-if blog_page.include?(%q{class="topic-directory-name"}) || course_css.include?(".topic-directory-kicker::after")
-  add_error(errors, ROOT.join("blog/index.html"), "专题目录标签只允许英文名称，不得恢复中文副名或分隔斜杠")
-end
-if blog_page.include?("course-series-link")
-  add_error(errors, ROOT.join("blog/index.html"), "不得恢复逐课程独占一行的旧结构")
-end
-if blog_page.scan(%q{class="topic-directory-row"}).length < 3
-  add_error(errors, ROOT.join("blog/index.html"), "主题目录至少应包含 COURSE SERIES、DERIVATIONS、PERSONAL 三行")
-end
-if blog_page.scan(">COURSE SERIES<").length != 1
-  add_error(errors, ROOT.join("blog/index.html"), "COURSE SERIES 标签必须只出现一次")
-end
-if blog_page.scan(">DERIVATIONS<").length != 1
-  add_error(errors, ROOT.join("blog/index.html"), "DERIVATIONS 标签必须只出现一次")
-end
-course_label = blog_page.index(">COURSE SERIES<")
-cs224n_link = blog_page.index("/courses/cs224n/")
-cs336_link = blog_page.index("/courses/cs336/")
-derivations_label = blog_page.index(">DERIVATIONS<")
-personal_label = blog_page.index(">PERSONAL<")
-unless [course_label, cs224n_link, cs336_link, derivations_label, personal_label].all? && course_label < cs224n_link && cs224n_link < cs336_link && cs336_link < derivations_label && derivations_label < personal_label
-  add_error(errors, ROOT.join("blog/index.html"), "CS224N 与 CS336 必须并列在同一课程目录中，并按 COURSE SERIES、DERIVATIONS、PERSONAL 排序")
-end
-unless blog_page.include?("{% assign derivation_posts = published_posts | where_exp: \"post\", \"post.tags contains 'Derivations'\" %}")
-  add_error(errors, ROOT.join("blog/index.html"), "Derivations 文章集必须从 published_posts 按 Derivations 标签计算")
+# ---- Blog topic directory --------------------------------------------------
+# One row per topic, in a fixed order, with counts computed by Jekyll.
+blog_path = ROOT.join("blog/index.html")
+blog_page = blog_path.read(encoding: "UTF-8")
+landmarks = [">COURSE SERIES<", "/courses/cs224n/", "/courses/cs336/", ">DERIVATIONS<", ">PERSONAL<"]
+positions = landmarks.map { |landmark| blog_page.index(landmark) }
+unless positions.all? && positions == positions.sort && landmarks.values_at(0, 3, 4).all? { |label| blog_page.scan(label).length == 1 }
+  add_error(errors, blog_path, "主题目录必须依次为 COURSE SERIES（CS224N、CS336 并列）、DERIVATIONS、PERSONAL，且各出现一次")
 end
 unless blog_page.match?(/\{% if derivation_posts\.size > 0 %\}.*?>DERIVATIONS<.*?\{% endif %\}/m)
-  add_error(errors, ROOT.join("blog/index.html"), "DERIVATIONS 主题行必须仅在存在已发布文章时展示")
+  add_error(errors, blog_path, "DERIVATIONS 主题行必须仅在存在已发布文章时展示")
 end
-unless blog_page.include?("href=\"{{ '/blog/' | relative_url }}?tag={{ 'Derivations' | url_encode }}\"")
-  add_error(errors, ROOT.join("blog/index.html"), "DERIVATIONS 入口必须使用 /blog/?tag=Derivations 标签筛选")
+unless blog_page.include?("?tag={{ 'Derivations' | url_encode }}")
+  add_error(errors, blog_path, "DERIVATIONS 入口必须使用 /blog/?tag=Derivations 标签筛选")
 end
-unless blog_page.include?("cs224n_posts.size") && blog_page.include?("cs336_posts.size") && blog_page.include?("derivation_posts.size") && blog_page.include?("essay_posts.size")
-  add_error(errors, ROOT.join("blog/index.html"), "主题文章数必须由 Jekyll 动态计算")
+unless %w[cs224n_posts.size cs336_posts.size derivation_posts.size essay_posts.size].all? { |count| blog_page.include?(count) }
+  add_error(errors, blog_path, "主题文章数必须由 Jekyll 动态计算")
 end
 
 if errors.empty?

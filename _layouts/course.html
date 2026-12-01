@@ -1,0 +1,51 @@
+---
+layout: default
+styles: [course]
+---
+{% assign course_posts = site.posts | where: "series", page.series | sort: "course_order" %}
+
+<section class="course-hero">
+  <div class="container course-container">
+    <p class="eyebrow">COURSE NOTES</p>
+    <h1>{{ page.series }}</h1>
+    <p class="course-lead">{{ page.lead }}</p>
+    <p class="course-intro">{{ page.intro }}</p>
+    <dl class="course-facts">
+      <div><dt>Course</dt><dd><a href="{{ page.course_url }}" target="_blank" rel="noopener">{{ page.series }} Spring 2025 ↗</a></dd></div>
+      <div><dt>Notes</dt><dd>{{ course_posts.size }} notes · Chinese</dd></div>
+      <div><dt>Topics</dt><dd>{{ page.topics }}</dd></div>
+    </dl>
+    <p class="course-disclaimer">{{ page.disclaimer }}</p>
+  </div>
+</section>
+
+<section class="course-content">
+  <div class="container course-container">
+    <div class="course-section-heading">
+      <p class="eyebrow">SYLLABUS</p>
+      <h2>Lecture Notes</h2>
+    </div>
+
+    <ol class="course-outline">
+      {% for post in course_posts %}
+        <li>
+          <div class="course-outline-meta">
+            <span>{{ post.course_label }}</span>
+            <time datetime="{{ post.date | date_to_xmlschema }}">{{ post.date | date: "%Y.%m.%d" }}</time>
+            {% if post.course_status and post.course_status != "完整记录" %}<span class="course-status" lang="en">{% if post.course_status == "简要记录" %}Outline{% elsif post.course_status == "部分课程记录" %}Partial{% elsif post.course_status == "合并课程记录" %}Combined{% else %}{{ post.course_status }}{% endif %}</span>{% endif %}
+          </div>
+          <div class="course-outline-body">
+            <h2><a href="{{ post.url | relative_url }}">{{ post.title }}</a></h2>
+            <p>{{ post.description }}</p>
+            {% include tag-list.html tags=post.tags %}
+          </div>
+        </li>
+      {% endfor %}
+    </ol>
+
+    <aside class="course-migration-note">
+      <h2>About this series</h2>
+      {{ content }}
+    </aside>
+  </div>
+</section>

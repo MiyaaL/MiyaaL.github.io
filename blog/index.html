@@ -3,8 +3,10 @@ layout: default
 title: Blog
 description: "Technical notes, derivations, and coursework."
 permalink: /blog/
+styles: [blog]
+scripts: [blog-search]
 ---
-{% assign published_posts = site.posts | where_exp: "post", "post.draft != true" %}
+{% assign published_posts = site.posts %}
 {% assign cs224n_posts = published_posts | where: "series", "Stanford CS224N" %}
 {% assign cs336_posts = published_posts | where: "series", "Stanford CS336" %}
 {% assign derivation_posts = published_posts | where_exp: "post", "post.tags contains 'Derivations'" %}
@@ -105,7 +107,7 @@ permalink: /blog/
         <div class="tag-filters" role="group" aria-label="Filter by tag">
           <button class="tag-filter is-active" type="button" data-tag="" aria-pressed="true">All</button>
           {% for tag in all_tags %}
-            {% assign tag_posts = site.tags[tag] | where_exp: "post", "post.draft != true" %}
+            {% assign tag_posts = site.tags[tag] %}
             <button class="tag-filter" type="button" data-tag="{{ tag | downcase | escape }}" aria-pressed="false">
               {{ tag }} <span>{{ tag_posts.size }}</span>
             </button>

@@ -7,25 +7,21 @@
 //
 // It only switches on for a real mouse (fine pointer with hover) and never
 // when the visitor asks for reduced motion. Inside reading and working areas
-// (article text, form fields, dialogs, the Plan and Quant apps) the normal
+// (article text, form fields, dialogs, anything marked data-cursor="system") the normal
 // system cursors come back and the trail thins out.
 (function () {
   "use strict";
 
   var root = document.documentElement;
-  if (!window.matchMedia || !document.body) {
-    return;
-  }
-
   var finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
   var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  // Areas where the system cursor returns and the trail is thinned. This list
-  // is the only place that decides it: the stylesheet just follows the
-  // .cursor-calm class set from it, so the two cannot disagree.
+  // Areas where the system cursor returns and the trail is thinned: reading
+  // text, form controls, dialogs, and anything a page marks data-cursor="system".
+  // The stylesheet only follows the .cursor-calm class set from this list.
   var CALM = [
     ".post-content", "pre", "code", "input", "textarea", "select", "dialog",
-    "[contenteditable='true']", "[data-plan-app]", "[data-quant-app]", "[data-cursor='system']"
+    "[contenteditable='true']", "[data-cursor='system']"
   ].join(",");
 
   var palettes = {
@@ -70,23 +66,17 @@
   }
 
   function build() {
-    var element = document.createElement("canvas");
-    var drawing = element.getContext && element.getContext("2d");
-    if (!drawing) {
-      return false;
-    }
-    canvas = element;
-    context = drawing;
+    canvas = document.createElement("canvas");
+    context = canvas.getContext("2d");
     canvas.className = "cursor-trail";
     canvas.setAttribute("aria-hidden", "true");
     document.body.appendChild(canvas);
     resize();
-    return true;
   }
 
   function enable() {
     if (active || !allowed()) return;
-    if (!canvas && !build()) return;
+    if (!canvas) build();
     active = true;
     root.classList.add("has-cursor");
   }
@@ -170,10 +160,6 @@
     }
   }
 
-  function closest(target, selector) {
-    return target && target.closest ? target.closest(selector) : null;
-  }
-
   function onMove(event) {
     if (event.pointerType && event.pointerType !== "mouse") {
       // A touch or pen on a hybrid device: no dust until the mouse returns.
@@ -188,7 +174,7 @@
     var x = event.clientX;
     var y = event.clientY;
     var target = event.target;
-    calm = Boolean(closest(target, CALM));
+    calm = Boolean(target.closest(CALM));
     root.classList.toggle("cursor-calm", calm);
 
     if (lastX == null) {
@@ -227,8 +213,7 @@
     if (!allowed()) disable();
   }
 
-  var moveEvent = window.PointerEvent ? "pointermove" : "mousemove";
-  document.addEventListener(moveEvent, onMove, { passive: true });
+  document.addEventListener("pointermove", onMove, { passive: true });
   root.addEventListener("mouseleave", onLeave);
   window.addEventListener("blur", onLeave);
   window.addEventListener("resize", resize);
@@ -236,11 +221,6 @@
     if (document.hidden) onLeave();
   });
 
-  [finePointer, reducedMotion].forEach(function (query) {
-    if (typeof query.addEventListener === "function") {
-      query.addEventListener("change", onPreferenceChange);
-    } else if (typeof query.addListener === "function") {
-      query.addListener(onPreferenceChange);
-    }
-  });
+  finePointer.addEventListener("change", onPreferenceChange);
+  reducedMotion.addEventListener("change", onPreferenceChange);
 }());

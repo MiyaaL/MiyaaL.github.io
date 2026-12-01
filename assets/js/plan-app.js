@@ -8,6 +8,10 @@
 
   var core = window.PlanCore;
   var chart = window.PlanChart || null;
+  var escapeHtml = core.escapeHtml;
+  var deepClone = core.deepClone;
+  var todayInShanghai = core.todayInShanghai;
+  var formatKgValue = core.formatNumber;
   var dom = {
     loading: app.querySelector("[data-plan-loading]"),
     empty: app.querySelector("[data-plan-empty]"),
@@ -40,7 +44,6 @@
     exportIcs: app.querySelector("[data-plan-export-ics]"),
     exportJson: app.querySelector("[data-plan-export-json]"),
     viewTitle: app.querySelector("[data-plan-view-title]"),
-    month: app.querySelector("[data-plan-month]"),
     monthGrid: app.querySelector("[data-plan-month-grid]"),
     agenda: app.querySelector("[data-plan-agenda]"),
     previous: app.querySelector("[data-plan-previous]"),
@@ -105,32 +108,6 @@
   var suppressCalendarClick = false;
   var mobileQuery = window.matchMedia("(max-width: 780px)");
   var chartResizeTimer = null;
-
-  function escapeHtml(value) {
-    return String(value == null ? "" : value)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
-
-  function todayInShanghai() {
-    try {
-      return new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Shanghai",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit"
-      }).format(new Date());
-    } catch (_) {
-      return new Date().toISOString().slice(0, 10);
-    }
-  }
-
-  function deepClone(value) {
-    return value == null ? value : JSON.parse(JSON.stringify(value));
-  }
 
   // Status messages are toasts: confirmations leave after three seconds,
   // while errors and offline notices stay longer because they need reading.
@@ -362,11 +339,13 @@
     dom.auth.textContent = store.configured ? "Owner sign-in" : "Sync not configured";
   }
 
-  function displayPlan() {
+  // The plan on screen. It is built once per render() and read from here by
+  // everything in between: lookups, calendar navigation, exports, the review.
+  var currentPlan = null;
+
+  function buildPlan() {
     if (isOwner && privateState) {
-      var generated = core.generate(privateState, holidayCalendars, { asOfDate: todayInShanghai() });
-      privateState = generated.state;
-      return generated;
+      return core.generate(privateState, holidayCalendars, { asOfDate: todayInShanghai() });
     }
     if (previewState) {
       return core.generate(previewState, holidayCalendars);
@@ -476,9 +455,13 @@
     return planForArchive(archive);
   }
 
-  function render() {
+  // `generated` is passed by commit(), which has just built the plan it saved.
+  function render(generated) {
     setLoading(false);
-    var plan = displayPlan();
+    var plan = generated || buildPlan();
+    currentPlan = plan;
+    // Generating normalizes and re-dates the state; the owner's copy follows it.
+    if (isOwner && privateState && plan) privateState = plan.state;
     if (!plan || !plan.cycle) {
       renderEmpty();
       return;
@@ -552,59 +535,11 @@
     }).format(date);
   }
 
-  function formatKgValue(value) {
-    return Number(value).toFixed(1).replace(/\.0$/, "");
-  }
-
-  // Where the programmed reference stands today, read from the same series the
-  // chart draws so the tile and the chart can never disagree.
-  function programmedToday(plan) {
-    var result = {};
-    if (!chart || !plan || !plan.cycle || plan.cycle.status === "archived") {
-      return result;
-    }
-    chart.buildSeries(plan, todayInShanghai()).series.forEach(function (item) {
-      if (item.today) {
-        result[item.key] = item.today.value;
-      }
-    });
-    return result;
-  }
-
-  function liftProgressModel(cycle, key, reference) {
-    var lift = cycle.lifts[key] || {};
-    var hasCurrent = lift.current1rm != null && lift.current1rm !== "";
-    var hasTarget = lift.target1rm != null && lift.target1rm !== "";
-    var current = Number(lift.current1rm || 0);
-    var target = Number(lift.target1rm || 0);
-    var start = lift.baseline1rm == null || lift.baseline1rm === "" ? current : Number(lift.baseline1rm);
-    var share = function (value) {
-      return target > start
-        ? Math.min(100, Math.max(0, (value - start) / (target - start) * 100))
-        : (hasTarget && value >= target ? 100 : 0);
-    };
-    var model = {
-      hasCurrent: hasCurrent,
-      hasTarget: hasTarget,
-      current: current,
-      target: target,
-      percentage: share(current),
-      marker: reference == null ? null : share(reference),
-      status: null
-    };
-    if (hasCurrent && hasTarget) {
-      // Loads are rounded to 2.5 kg, so a gap smaller than half a kilogram is noise.
-      var gap = reference == null ? 0 : Math.round((reference - current) * 10) / 10;
-      if (current >= target) {
-        model.status = { tone: "ok", text: "Goal reached" };
-      } else if (reference != null && gap >= 0.5) {
-        model.status = { tone: "warn", text: "Behind plan by " + formatKgValue(gap) + " kg" };
-      } else if (reference != null) {
-        model.status = { tone: "ok", text: "On track" };
-      }
-    }
-    return model;
-  }
+  var PROGRESS_STATUS = {
+    reached: function () { return { tone: "ok", text: "Goal reached" }; },
+    behind: function (gap) { return { tone: "warn", text: "Behind plan by " + formatKgValue(gap) + " kg" }; },
+    "on-track": function () { return { tone: "ok", text: "On track" }; }
+  };
 
   function progressTrackHtml(model) {
     return '<div class="plan-progress-track' + (model.percentage <= 0 ? " is-at-start" : "") +
@@ -613,20 +548,21 @@
   }
 
   function liftProgressItemHtml(cycle, key, withLabel, reference) {
-    var model = liftProgressModel(cycle, key, reference);
+    var model = core.liftProgress(cycle, key, reference);
+    var status = model.status ? PROGRESS_STATUS[model.status](model.gap) : null;
     var prefix = key === "pullup" ? "+" : "";
     var unit = key === "pullup" ? " kg added" : " kg";
     if (!withLabel) {
       // Compact form for the all-cycles table: the numbers and the bar only.
-      return '<div class="plan-progress-item is-compact">' +
+      return '<div class="plan-progress-item is-compact" data-spotlight>' +
         '<div class="plan-progress-label"><span>' + (model.hasCurrent ? formatKgValue(model.current) : "—") +
         " → " + (model.hasTarget ? formatKgValue(model.target) : "—") + escapeHtml(unit) + "</span></div>" +
         progressTrackHtml(model) + "</div>";
     }
-    return '<div class="plan-progress-item" data-plan-lift="' + escapeHtml(key) + '">' +
+    return '<div class="plan-progress-item" data-spotlight data-plan-lift="' + escapeHtml(key) + '">' +
       '<div class="plan-progress-label"><strong>' + escapeHtml(core.LIFT_LABELS[key]) + "</strong>" +
-      (model.status ? '<span class="plan-progress-status is-' + model.status.tone + '">' +
-        escapeHtml(model.status.text) + "</span>" : "") + "</div>" +
+      (status ? '<span class="plan-progress-status is-' + status.tone + '">' +
+        escapeHtml(status.text) + "</span>" : "") + "</div>" +
       '<p class="plan-progress-value"><b>' + (model.hasCurrent ? prefix + formatKgValue(model.current) : "—") +
       "</b>" + escapeHtml(unit) + '<span class="plan-progress-goal">' +
       (model.hasTarget ? "of " + prefix + formatKgValue(model.target) + " kg goal" : "no goal set") + "</span></p>" +
@@ -636,9 +572,11 @@
   }
 
   function liftProgressHtml(plan) {
-    var reference = programmedToday(plan);
+    var today = todayInShanghai();
     return ["bench", "pullup", "squat"].map(function (key) {
-      return liftProgressItemHtml(plan.cycle, key, true, reference[key]);
+      // An archived cycle has no "today" to compare with.
+      var reference = plan.cycle.status === "archived" ? null : core.programmedReferenceOn(plan, key, today);
+      return liftProgressItemHtml(plan.cycle, key, true, reference);
     }).join("");
   }
 
@@ -982,8 +920,7 @@
         return all.concat(item.sessions);
       }, []);
     }
-    var plan = displayPlan();
-    return plan ? plan.sessions : [];
+    return currentPlan ? currentPlan.sessions : [];
   }
 
   function isArchivedSession(session) {
@@ -1028,7 +965,7 @@
     var target = detailReturnFocus && document.contains(detailReturnFocus) ? detailReturnFocus : null;
     detailReturnFocus = null;
     if (!target && id) {
-      target = Array.prototype.slice.call(app.querySelectorAll("[data-session-id]")).filter(function (element) {
+      target = Array.from(app.querySelectorAll("[data-session-id]")).filter(function (element) {
         return element.dataset.sessionId === id;
       })[0] || null;
     }
@@ -1167,7 +1104,7 @@
   }
 
   function moveConflicts(plan, sourceId, targetDate) {
-    return (plan.sessions || []).filter(function (session) {
+    return plan.sessions.filter(function (session) {
       return session.id !== sourceId && session.date === targetDate;
     });
   }
@@ -1293,8 +1230,8 @@
       showMessage("Sign in as the owner while online first.", "error");
       return;
     }
-    var plan = displayPlan();
-    var source = (plan.sessions || []).find(function (session) {
+    var plan = currentPlan;
+    var source = plan.sessions.find(function (session) {
       return session.id === sourceId;
     });
     if (!source) {
@@ -1317,7 +1254,7 @@
         sourceLabel: source.label,
         targetDate: targetDate,
         days: core.daysBetween(source.date, targetDate),
-        affectedCount: (plan.sessions || []).filter(function (session) {
+        affectedCount: plan.sessions.filter(function (session) {
           return session.date >= source.date && session.status !== "completed";
         }).length,
         newEndDate: previewPlan.cycle.endDate,
@@ -1337,8 +1274,8 @@
       showMessage("Sign in as the owner while online first.", "error");
       return;
     }
-    var plan = displayPlan();
-    var source = (plan.sessions || []).find(function (session) {
+    var plan = currentPlan;
+    var source = plan.sessions.find(function (session) {
       return session.id === sourceId;
     });
     var cycle = privateState.activeCycle;
@@ -1461,7 +1398,7 @@
   }
 
   async function saveTrainingLog(session, button) {
-    var invalid = Array.prototype.slice.call(dom.detailBody.querySelectorAll("input[type=number]")).find(function (input) {
+    var invalid = Array.from(dom.detailBody.querySelectorAll("input[type=number]")).find(function (input) {
       return !input.checkValidity();
     });
     if (invalid) {
@@ -1469,7 +1406,7 @@
       showMessage("Check the weight, reps and RPE fields in the log.", "error");
       return;
     }
-    var sets = Array.prototype.slice.call(dom.detailBody.querySelectorAll("[data-log-set]")).map(function (row) {
+    var sets = Array.from(dom.detailBody.querySelectorAll("[data-log-set]")).map(function (row) {
       return {
         weight: Number(row.querySelector("[data-log-weight]").value),
         reps: Number(row.querySelector("[data-log-reps]").value),
@@ -1477,14 +1414,14 @@
         completed: Number(row.querySelector("[data-log-reps]").value) >= Number(row.dataset.plannedReps)
       };
     });
-    var secondarySets = Array.prototype.slice.call(dom.detailBody.querySelectorAll("[data-log-secondary-set]")).map(function (row) {
+    var secondarySets = Array.from(dom.detailBody.querySelectorAll("[data-log-secondary-set]")).map(function (row) {
       return {
         weight: Number(row.querySelector("[data-log-weight]").value),
         reps: Number(row.querySelector("[data-log-reps]").value)
       };
     });
     var previousAccessories = (privateState.logs[session.id] || {}).accessories || [];
-    var accessories = Array.prototype.slice.call(dom.detailBody.querySelectorAll("[data-accessory-log]")).map(function (row) {
+    var accessories = Array.from(dom.detailBody.querySelectorAll("[data-accessory-log]")).map(function (row) {
       var previous = previousAccessories.find(function (entry) {
         return entry.name === row.dataset.accessoryName || core.localize(entry.name) === row.dataset.accessoryName;
       });
@@ -1501,7 +1438,7 @@
     // Where the burst starts is read now: a successful save re-renders and
     // closes the drawer, so the button is gone by the time it resolves.
     var origin = celebrationOrigin(button);
-    var goalReached = reachedGoal(session, sets);
+    var goalReached = core.reachedGoal(privateState.activeCycle, session, sets);
     if (button) button.disabled = true;
     try {
       var saved = await commit(core.recordSession(privateState, session, {
@@ -1528,19 +1465,6 @@
       return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
     }
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  }
-
-  // A goal test counts as reached when a completed single is at or above the target.
-  function reachedGoal(session, sets) {
-    var phase = session.phase && session.phase.key;
-    var workout = session.workout || {};
-    if (!session.isTest && phase !== "test" && phase !== "retry") return false;
-    var lift = privateState && privateState.activeCycle.lifts[workout.liftKey];
-    var target = lift && lift.target1rm != null && lift.target1rm !== "" ? Number(lift.target1rm) : null;
-    if (target == null || !Number.isFinite(target)) return false;
-    return sets.some(function (set) {
-      return set.completed && set.reps >= 1 && Number(set.weight) >= target - 1e-9;
-    });
   }
 
   function parseColour(value) {
@@ -1587,7 +1511,7 @@
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     // A modal dialog sits in the top layer, above anything in <body>; when one
     // is open the canvas has to live inside it to be seen.
-    var host = Array.prototype.slice.call(document.querySelectorAll("dialog[open]")).pop() || document.body;
+    var host = Array.from(document.querySelectorAll("dialog[open]")).pop() || document.body;
     host.appendChild(canvas);
 
     var colours = celebrationPalette(goalReached);
@@ -1680,7 +1604,7 @@
       nextState.updatedAt = record.updatedAt;
       privateState = nextState;
       // Render first so the drawer can hand focus back to the session's new button.
-      render();
+      render(generated);
       closeDetails();
       showMessage(successMessage, "success");
       return true;
@@ -1917,7 +1841,7 @@
   }
 
   function bindTemplateEditor() {
-    Array.prototype.slice.call(dom.templateEditor.querySelectorAll(".plan-template-row")).forEach(function (row) {
+    dom.templateEditor.querySelectorAll(".plan-template-row").forEach(function (row) {
       row.querySelector("[data-template-up]").addEventListener("click", function () {
         if (row.previousElementSibling) {
           row.parentNode.insertBefore(row, row.previousElementSibling);
@@ -1946,7 +1870,7 @@
     if (!dragging) {
       return;
     }
-    var rows = Array.prototype.slice.call(dom.templateEditor.querySelectorAll(".plan-template-row:not(.is-dragging)"));
+    var rows = Array.from(dom.templateEditor.querySelectorAll(".plan-template-row:not(.is-dragging)"));
     var target = rows.find(function (row) {
       return event.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2;
     });
@@ -1954,7 +1878,7 @@
   }
 
   function readTemplateEditor() {
-    return Array.prototype.slice.call(dom.templateEditor.querySelectorAll(".plan-template-row")).map(function (row, index) {
+    return Array.from(dom.templateEditor.querySelectorAll(".plan-template-row")).map(function (row, index) {
       var type = row.querySelector("[data-template-type]").value;
       return {
         id: row.dataset.templateId || type + "-" + Date.now() + "-" + index,
@@ -1973,7 +1897,7 @@
         '</span><button class="plan-text-button" type="button" data-remove-holiday="' +
         escapeHtml(date) + '">Remove</button></div>';
     }).join("") : '<p class="plan-cycle-meta">No manual overrides.</p>';
-    Array.prototype.slice.call(dom.holidayOverrides.querySelectorAll("[data-remove-holiday]")).forEach(function (button) {
+    dom.holidayOverrides.querySelectorAll("[data-remove-holiday]").forEach(function (button) {
       button.addEventListener("click", function () {
         delete settingsHolidayOverrides[button.dataset.removeHoliday];
         renderHolidayOverrides();
@@ -2150,18 +2074,12 @@
   }
 
   function exportIcs() {
-    var plan = displayPlan();
+    var plan = currentPlan;
     if (!plan) {
       return;
     }
-    var preferences = privateState ? privateState.preferences : {
-      timezone: "Asia/Shanghai",
-      trainingTime: "19:00",
-      durationMinutes: 90,
-      reminderMinutes: 120
-    };
     download("miyaal-training-plan.ics",
-      core.generateIcs(plan, preferences), "text/calendar;charset=utf-8");
+      core.generateIcs(plan, privateState && privateState.preferences), "text/calendar;charset=utf-8");
   }
 
   function exportJson() {
@@ -2212,12 +2130,7 @@
       cycle.programRevision === core.FEEDBACK_PROGRAM && viewingChartArchive === -1);
   }
 
-  function describeSets(session) {
-    var workout = session.workout || {};
-    return (workout.workSets || []).map(function (set) {
-      return set.sets + "×" + set.reps + " @ " + core.formatLoad(set.loadKg, workout.liftKey);
-    }).join(", ") || "—";
-  }
+  var describeSets = core.describeWorkSets;
 
   function reviewDate(date) {
     return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })
@@ -2226,17 +2139,11 @@
 
   function reviewChanges(candidateState) {
     var today = todayInShanghai();
-    var before = core.generate(privateState, holidayCalendars, { asOfDate: today });
-    var after = core.generate(candidateState, holidayCalendars, { asOfDate: today });
-    var previous = {};
-    before.sessions.forEach(function (session) { previous[session.id] = session; });
-    return after.sessions.filter(function (session) {
-      var old = previous[session.id];
-      return old && session.date >= today && session.status === "planned" &&
-        (describeSets(old) !== describeSets(session) || (old.phase || {}).label !== (session.phase || {}).label);
-    }).map(function (session) {
-      return { session: session, old: previous[session.id] };
-    });
+    return core.reviewChanges(
+      currentPlan,
+      core.generate(candidateState, holidayCalendars, { asOfDate: today }),
+      today
+    );
   }
 
   function openReview() {
@@ -2244,19 +2151,12 @@
     var today = todayInShanghai();
     var cycle = privateState.activeCycle;
     var lastReview = core.trainingReviewDate(cycle);
-    var plan = displayPlan();
-    var missed = (plan.sessions || []).filter(function (session) {
+    var missed = currentPlan.sessions.filter(function (session) {
       return session.status === "missed" && (!lastReview || session.date >= lastReview);
     }).length;
-    var candidate;
-    var changes = [];
+    // reviewAvailable() has already checked what applyTrainingReview requires.
+    var changes = reviewChanges(core.applyTrainingReview(privateState, today));
     dom.reviewError.textContent = "";
-    try {
-      candidate = core.applyTrainingReview(privateState, today);
-      changes = reviewChanges(candidate);
-    } catch (error) {
-      dom.reviewError.textContent = "The plan cannot be adjusted right now.";
-    }
     dom.reviewSummary.textContent = "Uses everything logged up to today (" + formatLongDate(today, false) +
       ") to rewrite the sessions from today on. " +
       (missed
@@ -2277,33 +2177,30 @@
     dom.reviewNote.textContent = lastReview
       ? "Last adjusted on " + formatLongDate(lastReview, false) + ". Logged sessions are never rewritten."
       : "The plan currently follows the programmed line. Logged sessions are never rewritten.";
-    dom.reviewApply.disabled = !candidate || !changes.length;
+    dom.reviewApply.disabled = !changes.length;
     dom.reviewClear.hidden = !lastReview;
     dom.reviewDialog.showModal();
   }
 
   dom.review.addEventListener("click", openReview);
-  Array.prototype.slice.call(dom.reviewDialog.querySelectorAll("[data-plan-review-cancel]")).forEach(function (button) {
+  dom.reviewDialog.querySelectorAll("[data-plan-review-cancel]").forEach(function (button) {
     button.addEventListener("click", function () { dom.reviewDialog.close(); });
   });
+  async function saveReview(state, successMessage, failureMessage) {
+    var saved = await commit(state, successMessage);
+    if (saved) dom.reviewDialog.close();
+    else dom.reviewError.textContent = failureMessage;
+  }
+
   dom.reviewApply.addEventListener("click", async function () {
-    var candidate;
-    try {
-      candidate = core.applyTrainingReview(privateState, todayInShanghai());
-    } catch (error) {
-      dom.reviewError.textContent = "The plan cannot be adjusted right now.";
-      return;
-    }
     dom.reviewApply.disabled = true;
-    var saved = await commit(candidate, "The remaining sessions were adjusted to your training.");
+    await saveReview(core.applyTrainingReview(privateState, todayInShanghai()),
+      "The remaining sessions were adjusted to your training.", "The adjustment was not saved.");
     dom.reviewApply.disabled = false;
-    if (saved) dom.reviewDialog.close();
-    else dom.reviewError.textContent = "The adjustment was not saved.";
   });
-  dom.reviewClear.addEventListener("click", async function () {
-    var saved = await commit(core.clearTrainingReview(privateState), "The plan is back on the programmed line.");
-    if (saved) dom.reviewDialog.close();
-    else dom.reviewError.textContent = "The change was not saved.";
+  dom.reviewClear.addEventListener("click", function () {
+    saveReview(core.clearTrainingReview(privateState), "The plan is back on the programmed line.",
+      "The change was not saved.");
   });
   dom.signOut.addEventListener("click", function () {
     store.signOut().catch(function (error) {
@@ -2314,20 +2211,20 @@
   dom.exportJson.addEventListener("click", exportJson);
   dom.previous.addEventListener("click", function () {
     viewDate = mobileQuery.matches ? core.addDays(weekStart(viewDate), -7) : shiftMonth(viewDate, -1);
-    renderCalendar(displayPlan());
+    renderCalendar(currentPlan);
   });
   dom.today.addEventListener("click", function () {
     viewDate = todayInShanghai();
-    renderCalendar(displayPlan());
+    renderCalendar(currentPlan);
   });
   dom.next.addEventListener("click", function () {
     viewDate = mobileQuery.matches ? core.addDays(weekStart(viewDate), 7) : shiftMonth(viewDate, 1);
-    renderCalendar(displayPlan());
+    renderCalendar(currentPlan);
   });
   function clearCalendarDrag() {
     draggedSessionId = null;
     calendarDragActive = false;
-    Array.prototype.slice.call(dom.monthGrid.querySelectorAll(".is-dragging, .is-drop-target, .is-replace-target")).forEach(function (cell) {
+    dom.monthGrid.querySelectorAll(".is-dragging, .is-drop-target, .is-replace-target").forEach(function (cell) {
       cell.classList.remove("is-dragging", "is-drop-target", "is-replace-target");
     });
   }
@@ -2370,7 +2267,7 @@
       return;
     }
     event.preventDefault();
-    Array.prototype.slice.call(dom.monthGrid.querySelectorAll(".is-drop-target, .is-replace-target")).forEach(function (cell) {
+    dom.monthGrid.querySelectorAll(".is-drop-target, .is-replace-target").forEach(function (cell) {
       cell.classList.remove("is-drop-target", "is-replace-target");
     });
     target.classList.add("is-drop-target");
@@ -2423,7 +2320,7 @@
       openDetails(button.dataset.sessionId);
     }
   });
-  Array.prototype.slice.call(app.querySelectorAll("[data-plan-close-details]")).forEach(function (button) {
+  app.querySelectorAll("[data-plan-close-details]").forEach(function (button) {
     button.addEventListener("click", closeDetails);
   });
   dom.settingsForm.addEventListener("submit", saveSettings);
@@ -2484,15 +2381,14 @@
   window.addEventListener("resize", function () {
     window.clearTimeout(chartResizeTimer);
     chartResizeTimer = window.setTimeout(function () {
-      var plan = displayPlan();
-      if (plan) {
-        renderTrajectory(displayTrajectoryPlan(plan));
+      if (currentPlan) {
+        renderTrajectory(displayTrajectoryPlan(currentPlan));
       }
     }, 120);
   });
   app.querySelector("[data-plan-force-save]").addEventListener("click", function () { resolveConflict("overwrite"); });
   mobileQuery.addEventListener("change", function () {
-    renderCalendar(displayPlan());
+    renderCalendar(currentPlan);
   });
   window.addEventListener("offline", function () {
     isOffline = true;
