@@ -1,8 +1,9 @@
 "use strict";
 
-// The stardust cursor must never leave a visitor without a pointer: it only
-// switches on for a real mouse, steps aside in reading and working areas, and
-// stays off for touch and reduced motion.
+// The stardust cursor: the dot is a CSS cursor image drawn by the system, so it
+// cannot lag; the script only paints dust. It switches on for a real mouse,
+// steps aside in reading and working areas, and stays off for touch and
+// reduced motion.
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -76,14 +77,21 @@ function page(options) {
 
 test("nothing changes until a mouse actually moves", () => {
   const view = page();
-  assert.strictEqual(view.has("has-cursor"), false, "the system cursor is not hidden on load");
-  assert.strictEqual(view.$(".cursor-dot"), null);
+  assert.strictEqual(view.has("has-cursor"), false, "the cursor is untouched on load");
+  assert.strictEqual(view.$(".cursor-trail"), null);
   view.move("plain", 100, 100);
   assert.strictEqual(view.has("has-cursor"), true);
-  assert.strictEqual(view.has("cursor-visible"), true);
-  assert.ok(view.$(".cursor-dot") && view.$(".cursor-trail"), "the dot and the trail canvas are added together");
-  assert.strictEqual(view.$(".cursor-dot").getAttribute("aria-hidden"), "true");
-  assert.match(view.$(".cursor-dot").style.transform, /translate3d\(100px, ?100px, ?0(px)?\)/);
+  assert.strictEqual(view.$(".cursor-trail").getAttribute("aria-hidden"), "true");
+});
+
+test("the pointer is never a scripted element", () => {
+  // A DOM node moved from pointer events trails the hand by a frame or two.
+  const view = page();
+  view.move("plain", 100, 100);
+  view.move("link", 160, 100);
+  const added = Array.from(view.window.document.body.children).filter((node) => /cursor/.test(node.className));
+  assert.deepStrictEqual(added.map((node) => node.tagName), ["CANVAS"], "only the dust canvas is added");
+  assert.doesNotMatch(SOURCE, /style\.transform|translate3d/);
 });
 
 test("moving scatters dust that fades out and then stops animating", () => {
@@ -110,16 +118,14 @@ test("moving scatters dust that fades out and then stops animating", () => {
   assert.strictEqual(still.pendingFrames(), 0, "a few pixels of travel emit nothing");
 });
 
-test("the dot becomes a ring over links and buttons", () => {
+test("links and buttons keep the same dot", () => {
   const view = page();
   view.move("plain", 10, 10);
-  assert.strictEqual(view.has("cursor-over-link"), false);
+  const before = view.root.className;
   view.move("link", 20, 10);
-  assert.strictEqual(view.has("cursor-over-link"), true);
+  assert.strictEqual(view.root.className, before, "hovering a link changes nothing about the pointer");
   view.move("button", 30, 10);
-  assert.strictEqual(view.has("cursor-over-link"), true);
-  view.move("plain", 40, 10);
-  assert.strictEqual(view.has("cursor-over-link"), false);
+  assert.strictEqual(view.root.className, before);
 });
 
 test("article text, code, fields and the Plan app keep the system cursor", () => {
@@ -129,7 +135,6 @@ test("article text, code, fields and the Plan app keep the system cursor", () =>
     assert.strictEqual(view.has("cursor-calm"), false);
     view.move(id, 50, 50 + index);
     assert.strictEqual(view.has("cursor-calm"), true, id + " is a calm area");
-    assert.strictEqual(view.has("cursor-over-link"), false, id + " does not show the ring");
   });
 });
 
@@ -156,7 +161,7 @@ test("turning on reduced motion mid-visit restores the system cursor", () => {
   assert.strictEqual(view.has("has-cursor"), true);
   view.setMedia(/reduced-motion/, true);
   assert.strictEqual(view.has("has-cursor"), false);
-  assert.strictEqual(view.has("cursor-visible"), false);
+  assert.strictEqual(view.has("cursor-calm"), false);
   assert.strictEqual(view.pendingFrames(), 0);
   view.move("plain", 300, 100);
   assert.strictEqual(view.has("has-cursor"), false, "it stays off while the preference holds");
@@ -166,30 +171,37 @@ test("without a 2D canvas the system cursor is kept", () => {
   const view = page({ canvas: false });
   view.move("plain", 100, 100);
   assert.strictEqual(view.has("has-cursor"), false);
-  assert.strictEqual(view.$(".cursor-dot"), null);
+  assert.strictEqual(view.$(".cursor-trail"), null);
 });
 
-test("a touch on a hybrid device hides the dot until the mouse returns", () => {
+test("a touch on a hybrid device sheds no dust", () => {
   const view = page();
   view.move("plain", 100, 100);
-  view.move("plain", 120, 100, "touch");
-  assert.strictEqual(view.has("cursor-visible"), false);
-  view.move("plain", 130, 100);
-  assert.strictEqual(view.has("cursor-visible"), true);
+  view.move("plain", 300, 100, "touch");
+  assert.strictEqual(view.pendingFrames(), 0, "a touch move emits nothing");
+  view.move("plain", 320, 100);
+  assert.strictEqual(view.pendingFrames(), 0, "and the first mouse move after it only re-seeds the position");
+  view.move("plain", 380, 100);
+  assert.strictEqual(view.pendingFrames(), 1);
 });
 
-test("the stylesheet hides the system cursor only while the dot is the pointer", () => {
+test("the dot is a cursor image with a fallback, and calm areas are left alone", () => {
   const css = fs.readFileSync(path.join(ROOT, "assets/css/main.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const hiding = css.split("}").filter((rule) => /cursor:\s*none/.test(rule));
-  assert.strictEqual(hiding.length, 1, "exactly one rule hides the system cursor");
-  hiding[0].slice(0, hiding[0].indexOf("{")).split(",").map((item) => item.trim()).filter(Boolean).forEach((selector) => {
-    // Never in a calm area, and never before the script has put its own dot on the page.
+  const rules = css.split("}").filter((rule) => /cursor:/.test(rule) && /\.has-cursor/.test(rule));
+  assert.strictEqual(rules.length, 1, "exactly one rule replaces the cursor");
+  rules[0].slice(0, rules[0].indexOf("{")).split(",").map((item) => item.trim()).filter(Boolean).forEach((selector) => {
     assert.match(selector, /^\.has-cursor:not\(\.cursor-calm\)/, selector);
   });
-  // `cursor` inherits: restoring it with revert/inherit would resolve back to none.
-  assert.doesNotMatch(css, /\.has-cursor[^{]*\{[^}]*cursor:\s*(revert|inherit|unset|initial)/);
-  const calmDot = css.split("}").find((rule) => /\.cursor-calm \.cursor-dot\s*\{/.test(rule));
-  assert.match(calmDot, /opacity:\s*0/);
-  assert.match(calmDot, /transition:\s*none/, "the dot leaves a calm area at once, with no fade to overlap the system cursor");
-  assert.match(css, /@media print \{\s*\.cursor-trail,\s*\.cursor-dot,/);
+  assert.match(rules[0], /cursor:\s*var\(--cursor-dot\),\s*auto;/, "an image cursor always names a fallback");
+  assert.doesNotMatch(css, /cursor:\s*none/, "the system cursor is never hidden");
+
+  const images = css.match(/--cursor-dot:\s*url\('data:image\/svg\+xml,[^']+'\)\s*16 16;/g) || [];
+  assert.strictEqual(images.length, 2, "one image per theme, hotspot at the centre");
+  images.forEach((declaration) => {
+    const svg = decodeURIComponent(declaration.slice(declaration.indexOf(",") + 1, declaration.lastIndexOf("'")));
+    assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="32" height="32"/, "32 px: the size every browser accepts");
+    assert.ok(!/[#<>"]/.test(declaration.slice(declaration.indexOf(",") + 1, declaration.lastIndexOf("'"))),
+      "the data URL is escaped");
+  });
+  assert.match(css, /@media print \{\s*\.cursor-trail,/);
 });

@@ -1,11 +1,14 @@
 // Stardust cursor: the pointer becomes a small glowing dot and scatters a
 // short-lived trail of star dust while it moves.
 //
+// The dot itself is a CSS cursor image (see main.css), drawn by the operating
+// system, so it never lags behind the hand. This script only decides when the
+// effect is on and paints the dust, which is meant to trail.
+//
 // It only switches on for a real mouse (fine pointer with hover) and never
 // when the visitor asks for reduced motion. Inside reading and working areas
-// (article text, form fields, dialogs, the Plan and Quant apps) the system
-// cursor comes back and the trail thins out, so selecting text and operating
-// controls stay exactly as they were.
+// (article text, form fields, dialogs, the Plan and Quant apps) the normal
+// system cursors come back and the trail thins out.
 (function () {
   "use strict";
 
@@ -24,8 +27,6 @@
     ".post-content", "pre", "code", "input", "textarea", "select", "dialog",
     "[contenteditable='true']", "[data-plan-app]", "[data-quant-app]", "[data-cursor='system']"
   ].join(",");
-  // Things that can be clicked: the dot opens into a ring over them.
-  var INTERACTIVE = "a[href], button, summary, label, [role='button'], [data-cursor='pointer']";
 
   var palettes = {
     dark: [[226, 236, 250], [150, 186, 232], [236, 224, 196]],
@@ -39,7 +40,6 @@
 
   var canvas = null;
   var context = null;
-  var dot = null;
   var particles = [];
   var frame = 0;
   var lastTime = 0;
@@ -79,11 +79,7 @@
     context = drawing;
     canvas.className = "cursor-trail";
     canvas.setAttribute("aria-hidden", "true");
-    dot = document.createElement("div");
-    dot.className = "cursor-dot";
-    dot.setAttribute("aria-hidden", "true");
     document.body.appendChild(canvas);
-    document.body.appendChild(dot);
     resize();
     return true;
   }
@@ -92,13 +88,12 @@
     if (active || !allowed()) return;
     if (!canvas && !build()) return;
     active = true;
-    // The system cursor is only hidden once the replacement is on screen.
     root.classList.add("has-cursor");
   }
 
   function disable() {
     active = false;
-    root.classList.remove("has-cursor", "cursor-visible");
+    root.classList.remove("has-cursor", "cursor-calm");
     particles = [];
     lastX = lastY = null;
     if (frame) {
@@ -181,8 +176,7 @@
 
   function onMove(event) {
     if (event.pointerType && event.pointerType !== "mouse") {
-      // A touch or pen on a hybrid device: step aside until the mouse returns.
-      if (active) root.classList.remove("cursor-visible");
+      // A touch or pen on a hybrid device: no dust until the mouse returns.
       lastX = lastY = null;
       return;
     }
@@ -196,9 +190,6 @@
     var target = event.target;
     calm = Boolean(closest(target, CALM));
     root.classList.toggle("cursor-calm", calm);
-    root.classList.toggle("cursor-over-link", !calm && Boolean(closest(target, INTERACTIVE)));
-    root.classList.add("cursor-visible");
-    dot.style.transform = "translate3d(" + x + "px," + y + "px,0)";
 
     if (lastX == null) {
       lastX = x;
@@ -229,13 +220,7 @@
   }
 
   function onLeave() {
-    root.classList.remove("cursor-visible");
     lastX = lastY = null;
-  }
-
-  function onPress(event) {
-    if (event.pointerType && event.pointerType !== "mouse") return;
-    root.classList.toggle("cursor-pressed", event.type === "pointerdown");
   }
 
   function onPreferenceChange() {
@@ -244,8 +229,6 @@
 
   var moveEvent = window.PointerEvent ? "pointermove" : "mousemove";
   document.addEventListener(moveEvent, onMove, { passive: true });
-  document.addEventListener("pointerdown", onPress, { passive: true });
-  document.addEventListener("pointerup", onPress, { passive: true });
   root.addEventListener("mouseleave", onLeave);
   window.addEventListener("blur", onLeave);
   window.addEventListener("resize", resize);
