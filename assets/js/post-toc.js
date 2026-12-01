@@ -71,6 +71,29 @@
         link.removeAttribute("aria-current");
       }
     });
+    revealActive();
+  }
+
+  // A long contents list scrolls inside its own box; keep the current entry in
+  // view there without ever moving the page itself.
+  function scrollBox() {
+    return mobileQuery.matches ? toc.querySelector(".post-toc-nav") : toc;
+  }
+
+  function revealActive() {
+    var link = links[activeIndex];
+    var box = scrollBox();
+    if (!link || !box || box.scrollHeight <= box.clientHeight + 1) {
+      return;
+    }
+    var boxRect = box.getBoundingClientRect();
+    var linkRect = link.getBoundingClientRect();
+    var margin = Math.min(72, box.clientHeight / 4);
+    if (linkRect.top < boxRect.top + margin) {
+      box.scrollTop -= boxRect.top + margin - linkRect.top;
+    } else if (linkRect.bottom > boxRect.bottom - margin) {
+      box.scrollTop += linkRect.bottom - (boxRect.bottom - margin);
+    }
   }
 
   function updateActiveSection() {
@@ -97,6 +120,7 @@
   function setExpanded(expanded) {
     toc.classList.toggle("is-open", expanded);
     toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+    if (expanded) revealActive();
   }
 
   function syncViewportMode() {

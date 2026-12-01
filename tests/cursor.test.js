@@ -204,5 +204,7 @@ test("the dot is a cursor image with a fallback, and calm areas are left alone",
     assert.ok(!/[#<>"]/.test(declaration.slice(declaration.indexOf(",") + 1, declaration.lastIndexOf("'"))),
       "the data URL is escaped");
   });
-  assert.match(css, /@media print \{\s*\.cursor-trail,/);
+  const printRules = css.slice(css.indexOf("@media print"));
+  assert.match(printRules.slice(0, printRules.indexOf("{", printRules.indexOf("{") + 1)), /\.cursor-trail\b/,
+    "the dust canvas is hidden when printing");
 });
