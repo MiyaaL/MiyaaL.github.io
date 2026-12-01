@@ -195,114 +195,32 @@ body {
   }
 }
 
-/* Stardust cursor (assets/js/cursor.js). The script adds .has-cursor only for
-   a real mouse and only after its own dot is on the page, so the system
-   cursor is never hidden without a replacement. */
-.cursor-trail,
-.cursor-dot {
+/* Stardust cursor (assets/js/cursor.js). The dot is a cursor image, so the
+   operating system draws it and it tracks the hand with no added latency; the
+   script only paints the dust behind it. cursor.js adds .has-cursor for a real
+   mouse, and .cursor-calm while the mouse is inside a reading or working area,
+   where the normal system cursors apply. The image falls back to `auto`. */
+:root {
+  --cursor-dot: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2232%22 height=%2232%22 viewBox=%220 0 32 32%22%3E%3Cdefs%3E%3CradialGradient id=%22g%22%3E%3Cstop offset=%220%22 stop-color=%22%23245da6%22 stop-opacity=%220.3%22/%3E%3Cstop offset=%221%22 stop-color=%22%23245da6%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2213%22 fill=%22url(%23g)%22/%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%224.5%22 fill=%22%23ffffff%22/%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%223.5%22 fill=%22%23245da6%22/%3E%3C/svg%3E') 16 16;
+}
+
+:root[data-theme="dark"] {
+  --cursor-dot: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2232%22 height=%2232%22 viewBox=%220 0 32 32%22%3E%3Cdefs%3E%3CradialGradient id=%22g%22%3E%3Cstop offset=%220%22 stop-color=%22%2396bae8%22 stop-opacity=%220.55%22/%3E%3Cstop offset=%221%22 stop-color=%22%2396bae8%22 stop-opacity=%220%22/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2213%22 fill=%22url(%23g)%22/%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%224.5%22 fill=%22%230a0f19%22/%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%223.5%22 fill=%22%23eef4fc%22/%3E%3C/svg%3E') 16 16;
+}
+
+.has-cursor:not(.cursor-calm),
+.has-cursor:not(.cursor-calm) * {
+  cursor: var(--cursor-dot), auto;
+}
+
+.cursor-trail {
   position: fixed;
   z-index: 2000;
   top: 0;
   left: 0;
-  pointer-events: none;
-}
-
-.cursor-trail {
   width: 100%;
   height: 100%;
-}
-
-.cursor-dot {
-  width: 0;
-  height: 0;
-  opacity: 0;
-  transition: opacity 160ms ease;
-  will-change: transform;
-}
-
-.cursor-dot::before,
-.cursor-dot::after {
-  position: absolute;
-  top: 0;
-  left: 0;
-  border-radius: 50%;
-  content: "";
-  transform: translate(-50%, -50%);
-  transition:
-    width 180ms ease,
-    height 180ms ease,
-    background-color 180ms ease,
-    border-color 180ms ease,
-    opacity 180ms ease;
-}
-
-/* Core. */
-.cursor-dot::before {
-  width: 7px;
-  height: 7px;
-  border: 1px solid transparent;
-  background: var(--cursor-core);
-  box-shadow: 0 0 0 1px var(--cursor-edge);
-}
-
-/* Glow. */
-.cursor-dot::after {
-  width: 26px;
-  height: 26px;
-  background: radial-gradient(circle, var(--cursor-glow) 0%, transparent 70%);
-}
-
-:root {
-  --cursor-core: #245da6;
-  --cursor-edge: rgba(255, 255, 255, 0.85);
-  --cursor-glow: rgba(36, 93, 166, 0.28);
-}
-
-:root[data-theme="dark"] {
-  --cursor-core: #eef4fc;
-  --cursor-edge: rgba(9, 14, 24, 0.55);
-  --cursor-glow: rgba(150, 186, 232, 0.5);
-}
-
-.cursor-visible .cursor-dot {
-  opacity: 1;
-}
-
-/* Over something clickable the dot opens into a ring. */
-.cursor-over-link .cursor-dot::before {
-  width: 26px;
-  height: 26px;
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  box-shadow: none;
-}
-
-.cursor-over-link .cursor-dot::after {
-  opacity: 0;
-}
-
-.cursor-pressed .cursor-dot::before {
-  width: 5px;
-  height: 5px;
-}
-
-.cursor-pressed.cursor-over-link .cursor-dot::before {
-  width: 20px;
-  height: 20px;
-}
-
-/* One rule decides which pointer is on screen. cursor.js marks <html> with
-   .cursor-calm while the mouse is inside a reading or working area; the dot is
-   hidden there and the system cursor is not, so the two can never both be
-   missing. Nothing below depends on the fade timing. */
-.has-cursor:not(.cursor-calm),
-.has-cursor:not(.cursor-calm) * {
-  cursor: none;
-}
-
-.cursor-calm .cursor-dot {
-  opacity: 0;
-  transition: none;
+  pointer-events: none;
 }
 
 #main-content,
@@ -1571,7 +1489,6 @@ html[data-theme-mode="dark"] .theme-dark {
 
 @media print {
   .cursor-trail,
-  .cursor-dot,
   .space-background,
   .moon,
   .site-header,
