@@ -1,5 +1,5 @@
 ---
-title: "DeepInfer 架构全景与 DeepSeek-V4.1-Flash 的算法-系统协同设计"
+title: "DeepInfer 源码解析 01：架构全景与 DeepSeek-V4.1-Flash 算法-系统协同"
 date: 2026-12-08 12:00:00 +0800
 description: "基于 deepinfer（commit 68f0edb）源码，剖析 DeepSeek-V4.1-Flash 的 40+3 层共享拓扑、mHC、Engram 条件记忆、全栈低精度与多模态流水线的算法-系统协同设计。"
 tags: [LLM, Inference, DeepInfer]
@@ -35,12 +35,12 @@ mermaid: true
 
 | 篇目 | 主题与链接 | 核心剖析对象 |
 | --- | --- | --- |
-| Part 01 | [架构全景与算法-系统协同设计](/blog/2026/12/08/deepinfer-01-overview-codesign/)（本文） | 生产边界、40+3 层共享拓扑、mHC、Engram、低精度图谱、VL 流水线 |
-| Part 02 | [Sparse MLA、C2 压缩与 YOCO Bounded Replay](/blog/2026/12/08/deepinfer-02-sparse-mla-yoco-cache/) | 两阶段稀疏索引、C2 边界状态机、YOCO Prefill 截断与 KV 缓存布局 |
-| Part 03 | [DSpark / DFlash 与置信度变长验证](/blog/2026/12/08/deepinfer-03-dflash-varlen-specdec/) | 3 层块扩散草稿、Markov 头、Confidence Head 与 GPU 动态预算重排 |
-| Part 04 | [零开销调度、三层图捕获与定点数确定性采样](/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/) | ZOS 流水线重叠、主模型/采样/DFlash CUDA Graph、Batch-Invariant 保证 |
-| Part 05 | [Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP](/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/) | `SymmBuffer` 融合路由计算通信、UDMA/NVLink 在线专家重排、CP 镜像切分 |
-| Part 06 | [多硬件抽象、TileLang 算子生态与 Profiling 体系](/blog/2026/12/08/deepinfer-06-multi-hardware-tilelang-profiling/) | SM100 与 Ascend 950DT 统一平台层、TileLang 算子栈与性能观测工具链 |
+| 源码解析 01 | [架构全景与 DeepSeek-V4.1-Flash 算法-系统协同](/blog/2026/12/08/deepinfer-01-overview-codesign/)（本文） | 生产边界、40+3 层共享拓扑、mHC、Engram、低精度图谱、VL 流水线 |
+| 源码解析 02 | [Sparse MLA、C2 压缩与 YOCO 双层缓存](/blog/2026/12/08/deepinfer-02-sparse-mla-yoco-cache/) | 两阶段稀疏索引、C2 边界状态机、YOCO Prefill 截断与 KV 缓存布局 |
+| 源码解析 03 | [DSpark / DFlash 并行投机解码与变长验证](/blog/2026/12/08/deepinfer-03-dflash-varlen-specdec/) | 3 层块扩散草稿、Markov 头、Confidence Head 与 GPU 动态预算重排 |
+| 源码解析 04 | [零开销调度、三层图捕获与确定性采样](/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/) | ZOS 流水线重叠、主模型/采样/DFlash CUDA Graph、Batch-Invariant 保证 |
+| 源码解析 05 | [Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP](/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/) | `SymmBuffer` 融合路由计算通信、UDMA/NVLink 在线专家重排、CP 镜像切分 |
+| 源码解析 06 | [多硬件抽象、TileLang 算子生态与 Profiling 体系](/blog/2026/12/08/deepinfer-06-multi-hardware-tilelang-profiling/) | SM100 与 Ascend 950DT 统一平台层、TileLang 算子栈与性能观测工具链 |
 
 ## 2. DeepSeek-V4.1-Flash 层拓扑与跨层共享机制
 
@@ -226,4 +226,4 @@ DeepSeek-V4.1-Flash 并非“一刀切”地量化整网，而是依据算子瓶
 
 通观 `deepinfer` 的顶层骨架可以看到，DeepSeek-V4.1-Flash 的高性价比推理并非某一项孤立优化的结果，而是一条严密咬合的算法-系统协同链条：4 个 KV 源层配合 8 个索引源层与 L20 候选块机制，把百万上下文的 KV 存储与检索开销压低一个量级；Shifted mHC 与 `HCLazyPostData` 让 4 路残差主干在 `deep_gemm.mega_mhc` 里一次性直通 MoE `SymmBuffer`；183 GiB 的 Engram 静态记忆经 ENP 主机内存分片与前向入口单边 RDMA 预取，把容量压力转移到廉价 DRAM 并藏在层计算之后；再辅以 W4A8 路由专家、288 B/token FP4 主 KV、68 B/token FP4 索引缓存以及 GPU 融合的视觉流水线，共同支撑起单集群 155T tokens/day 的吞吐基线。
 
-接下来，[第二篇：Sparse MLA、C2 压缩与 YOCO Bounded Replay](/blog/2026/12/08/deepinfer-02-sparse-mla-yoco-cache/) 将切入注意力与 KV 缓存核心，深入拆解两阶段稀疏索引、C2 边界状态机、分页缓存物理布局与 YOCO 截断重放的实现细节。
+接下来，[DeepInfer 源码解析 02：Sparse MLA、C2 压缩与 YOCO 双层缓存](/blog/2026/12/08/deepinfer-02-sparse-mla-yoco-cache/) 将切入注意力与 KV 缓存核心，深入拆解两阶段稀疏索引、C2 边界状态机、分页缓存物理布局与 YOCO 截断重放的实现细节。

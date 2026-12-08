@@ -1,5 +1,5 @@
 ---
-title: "多硬件抽象、TileLang 算子生态与 Profiling 体系：DeepInfer 如何同时榨干 SM100 与 Ascend 950DT"
+title: "DeepInfer 源码解析 06：多硬件抽象、TileLang 算子生态与 Profiling 体系"
 date: 2026-12-08 12:05:00 +0800
 description: "剖析 DeepInfer 五层多硬件抽象、TileLang 与底层算子库分工、Ascend 950DT 系统优化、无失真 Profiling 闭环及 SM120 演进。"
 tags: [GPU, Inference, DeepInfer]
@@ -7,7 +7,7 @@ math: true
 mermaid: true
 ---
 
-本篇是 DeepInfer（`deepseek-ai/deepinfer`，主线基线 `main` commit `68f0edb`，前瞻章节基于 `origin/nv-dev` commit `78f57c1`）六篇架构剖析系列的终章。在前五篇中，我们从[整体架构与软硬协同](/blog/2026/12/08/deepinfer-01-overview-codesign/)出发，依次拆解了注意力与混合缓存、DSpark 投机解码、零开销异步调度，以及上一篇[Wide-EP、Mega MoE 与 EPLB](/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/)。
+本篇是 DeepInfer（`deepseek-ai/deepinfer`，主线基线 `main` commit `68f0edb`，前瞻章节基于 `origin/nv-dev` commit `78f57c1`）六篇架构剖析系列的终章。在前五篇中，我们从[DeepInfer 源码解析 01：架构全景与 DeepSeek-V4.1-Flash 算法-系统协同](/blog/2026/12/08/deepinfer-01-overview-codesign/)出发，依次拆解了 Sparse MLA 与 YOCO 双层缓存、DSpark / DFlash 并行投机解码、零开销异步调度，以及上一篇[DeepInfer 源码解析 05：Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP](/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/)。
 
 当同一套推理框架需要同时跑满 NVIDIA SM100 GPU 与 Huawei Ascend 950DT NPU，并支撑单集群日均 155 万亿 token 的线上吞吐时，真正的工程分水岭在于：**如何在不退化成满屏 `if is_npu:` 分支的前提下，依然把两类异构芯片的微架构特性榨干？** 在整个 `deepinfer/` Python 包中，`is_npu` 仅有 22 处调用点（分布在 13 个文件内）。本文将系统拆解支撑这一结果的五层多硬件抽象、TileLang 与底层算子库的分工边界、Ascend 950DT 的全栈优化、工业级无失真 Profiling 与四级回归体系，以及 `origin/nv-dev` 分支上围绕 SM120 Blackwell 的最新演进。
 
