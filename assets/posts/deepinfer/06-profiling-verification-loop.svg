@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">DeepInfer 无失真 Profiling 工具链与 L0–L4 回归验证闭环</title>
+  <desc id="d">展示 DeepInfer 的工业级性能剖析与四级精度验证闭环：上半部分呈现 benchmark.py 与 run_sweep.sh 的四类失真隔离（Prefill/Decode 解耦、MoE LB Flush 剔除与相位对齐、日志与尾部 Profiler 隔离、固定 nextn 扫描）如何喂给 CUDAGraphTimer、_trace.py、profile_server.py 与 plot_pareto.py；下半部分呈现 L0 算子微基准、L1/L2 YoCo 与合批等价性、L3 确定性 decode_ppl 指纹、L4 解耦大模型评测（AIME26/GPQA/HLE）的递进门禁与失败回流闭环。</desc>
+  <defs>
+    <marker id="arrow-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#59636e"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#245da6"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#0f766e"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#a15c07"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="960" height="640" rx="10" fill="#ffffff"/>
+
+  <!-- Header & Legend -->
+  <text x="24" y="32" font-size="15" font-weight="700" fill="#1c2128">DeepInfer 无失真 Profiling 与 L0–L4 回归验证闭环</text>
+  <text x="24" y="51" font-size="12" fill="#59636e">隔离四类测量失真（Prefill/Decode · LB Flush · 尾部 Profiler）并串联四级精度与性能门禁</text>
+
+  <rect x="538" y="16" width="96" height="22" rx="11" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="586" y="31" font-size="11.5" font-weight="600" fill="#854b05" text-anchor="middle">Profiling</text>
+  <rect x="642" y="16" width="76" height="22" rx="11" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="680" y="31" font-size="11.5" font-weight="600" fill="#1b4b8a" text-anchor="middle">Pareto</text>
+  <rect x="726" y="16" width="104" height="22" rx="11" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="778" y="31" font-size="11.5" font-weight="600" fill="#911c13" text-anchor="middle">偏差 / 阻断</text>
+  <rect x="838" y="16" width="102" height="22" rx="11" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="889" y="31" font-size="11.5" font-weight="600" fill="#0d5e58" text-anchor="middle">L0–L4 门禁</text>
+
+  <line x1="20" y1="60" x2="940" y2="60" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- PART A: Distortion-Free Profiling & Pareto -->
+  <rect x="20" y="68" width="920" height="270" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="88" font-size="11.5" font-weight="700" fill="#854b05">PART A · 无失真基准采集与三层可观测工具链（DISTORTION-FREE PROFILING &amp; PARETO）</text>
+
+  <!-- Left Card: Benchmark Distortion Isolation -->
+  <rect x="34" y="98" width="342" height="228" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="48" y="118" font-size="13" font-weight="700" fill="#1b4b8a">benchmark.py &amp; run_sweep.sh 失真隔离</text>
+
+  <rect x="46" y="128" width="318" height="44" rx="6" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="60" y="145" font-size="11.5" font-weight="700" fill="#1b4b8a">1. Prefill / Decode 解耦（fork_seq）</text>
+  <text x="60" y="163" font-size="11.5" fill="#59636e">chunk_checkpoints 预热 · 超额 1 tok 退场</text>
+
+  <rect x="46" y="178" width="318" height="44" rx="6" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="60" y="195" font-size="11.5" font-weight="700" fill="#911c13">2. MoE LB Flush 剔除与相位对齐</text>
+  <text x="60" y="213" font-size="11.5" fill="#59636e">丢弃 lb_flush_countdown 跳变；align 相位</text>
+
+  <rect x="46" y="228" width="318" height="44" rx="6" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="60" y="245" font-size="11.5" font-weight="700" fill="#911c13">3. 日志静默与尾部 Profiler 隔离</text>
+  <text x="60" y="263" font-size="11.5" fill="#59636e">后半段关日志；规避 50% 膨胀与 7–11% 减速</text>
+
+  <rect x="46" y="278" width="318" height="42" rx="6" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="60" y="295" font-size="11.5" font-weight="700" fill="#854b05">4. 固定 nextn 扫描 → results.jsonl</text>
+  <text x="60" y="312" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>PROFILE=0 · MTP_VARLEN=0 · 递增 PORT</text>
+
+  <!-- Clean Orthogonal Bus from Benchmark Isolation to 2x2 Observability Grid -->
+  <path d="M376 213 H394" fill="none" stroke="#a15c07" stroke-width="1.5"/>
+  <path d="M394 152 V274" fill="none" stroke="#a15c07" stroke-width="1.5"/>
+  <path d="M394 152 H410" fill="none" stroke="#a15c07" stroke-width="1.5" marker-end="url(#arrow-amber)"/>
+  <path d="M394 274 H410" fill="none" stroke="#a15c07" stroke-width="1.5" marker-end="url(#arrow-amber)"/>
+
+  <!-- 2x2 Observability & Pareto Cards -->
+  <!-- Card A1: CUDAGraphTimer -->
+  <rect x="412" y="98" width="250" height="109" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="426" y="118" font-size="13" font-weight="700" fill="#854b05">CUDAGraphTimer 图内计时</text>
+  <text x="426" y="137" font-size="11.5" fill="#1c2128">双缓冲乒乓事件（仅 GPU 生效）</text>
+  <text x="426" y="154" font-size="11.5" fill="#59636e">cudaEventRecordExternal 烘焙</text>
+  <text x="426" y="171" font-size="11.5" fill="#59636e">flip_event_buffer 原地换绑</text>
+  <text x="426" y="188" font-size="11.5" fill="#59636e">t+1 重放与 t 步读数零同步重叠</text>
+
+  <!-- Card A2: _trace.py -->
+  <rect x="676" y="98" width="250" height="109" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="690" y="118" font-size="13" font-weight="700" fill="#854b05">_trace.py 双端 Trace 拼接</text>
+  <text x="690" y="137" font-size="11.5" fill="#1c2128">Prefill/Decode 分段即时落盘</text>
+  <text x="690" y="154" font-size="11.5" fill="#59636e">Decimal 无损时间 · ID 转 int</text>
+  <text x="690" y="171" font-size="11.5" fill="#59636e">去前 2 步冷启动 · _rebase 拼接</text>
+  <text x="690" y="188" font-size="11.5" fill="#59636e">补全 deepinfer:launch_sample</text>
+
+  <!-- Card A3: profile_server.py -->
+  <rect x="412" y="219" width="250" height="107" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="426" y="239" font-size="13" font-weight="700" fill="#5638a3">profile_server.py 在线采集</text>
+  <text x="426" y="258" font-size="11.5" fill="#1c2128">懒加载 FastAPI · 6070+gpu_id</text>
+  <text x="426" y="275" font-size="11.5" fill="#59636e">单槽 _pending_req（并发 409）</text>
+  <text x="426" y="292" font-size="11.5" fill="#59636e">30s 原子取消防 503 复活</text>
+  <text x="426" y="309" font-size="11.5" fill="#59636e">主线程 Kineto + _io_pool 落盘</text>
+
+  <!-- Card A4: plot_pareto.py -->
+  <rect x="676" y="219" width="250" height="107" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="690" y="239" font-size="13" font-weight="700" fill="#1b4b8a">plot_pareto.py 后置换算</text>
+  <text x="690" y="258" font-size="11.5" fill="#1c2128">读取 results.jsonl 原始 SPS</text>
+  <text x="690" y="275" font-size="11.5" fill="#1b4b8a" font-weight="600">τ = 1 + n_nextn·a (例 3.25)</text>
+  <text x="690" y="292" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>Per-User = SPS · τ</text>
+  <text x="690" y="309" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>Tput = SPS · B_dec · τ / CP</text>
+
+  <!-- Subtle Horizontal Links Between Observability Left & Right Pairs -->
+  <path d="M662 152 H674" fill="none" stroke="#a15c07" stroke-width="1.3" marker-end="url(#arrow-amber)"/>
+  <path d="M662 272 H674" fill="none" stroke="#245da6" stroke-width="1.3" stroke-dasharray="3 2"/>
+
+  <!-- Inter-Panel Loop Connectors (Part A <-> Part B) -->
+  <path d="M235 338 V368" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+  <rect x="248" y="343" width="248" height="22" rx="11" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="372" y="358" font-size="11.5" font-weight="600" fill="#0d5e58" text-anchor="middle">性能达标 → 进入 L0–L4 回归门禁</text>
+
+  <path d="M726 370 V340" fill="none" stroke="#b42318" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrow-red)"/>
+  <rect x="510" y="343" width="204" height="22" rx="11" fill="#ffffff" stroke="#b42318" stroke-width="1"/>
+  <text x="612" y="358" font-size="11.5" font-weight="600" fill="#911c13" text-anchor="middle">门禁失败 → 回流 Trace 定位</text>
+
+  <!-- PART B: L0-L4 Progressive Verification Gate -->
+  <rect x="20" y="370" width="920" height="254" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="390" font-size="11.5" font-weight="700" fill="#0d5e58">PART B · L0–L4 四级渐进式精度与性能回归门禁（PROGRESSIVE REGRESSION GATES）</text>
+
+  <!-- L0 Card -->
+  <rect x="32" y="400" width="212" height="174" rx="7" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <path d="M32 407 Q32 400 39 400 H237 Q244 400 244 407 V444 H32 Z" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="46" y="417" font-size="11.5" font-weight="700" fill="#0d5e58">L0 · 算子微基准</text>
+  <text x="46" y="436" font-size="13" font-weight="700" fill="#1c2128">单算子数值与耗时</text>
+  <text x="46" y="462" font-size="11.5" font-weight="500" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>tilelang_ops/conftest.py</text>
+  <text x="46" y="481" font-size="11.5" fill="#1c2128">tile_kernels pytest 插件</text>
+  <text x="46" y="499" font-size="11.5" fill="#59636e">xdist 启动前零 torch 绑卡</text>
+  <text x="46" y="517" font-size="11.5" fill="#59636e">逐算子数值与显存画像</text>
+  <text x="46" y="535" font-size="11.5" fill="#911c13" font-weight="600">回归门禁：15% / 3.0 μs</text>
+  <text x="46" y="553" font-size="11.5" fill="#59636e">Ascend 缺算子自动 skip</text>
+
+  <!-- Arrow L0 -> L1/L2 -->
+  <path d="M244 487 H258" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arrow-teal)"/>
+
+  <!-- L1/L2 Card -->
+  <rect x="260" y="400" width="212" height="174" rx="7" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <path d="M260 407 Q260 400 267 400 H465 Q472 400 472 407 V444 H260 Z" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="274" y="417" font-size="11.5" font-weight="700" fill="#0d5e58">L1/L2 · 架构等价性</text>
+  <text x="274" y="436" font-size="13" font-weight="700" fill="#1c2128">YoCo / 合批 / VL KL</text>
+  <text x="274" y="462" font-size="11.5" font-weight="600" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>yoco_equiv / test_kl</text>
+  <text x="274" y="481" font-size="11.5" fill="#1c2128">L1: 零权重 10 类 YoCo 检查</text>
+  <text x="274" y="499" font-size="11.5" fill="#59636e">L2: 8 卡 logp/top-K 比对</text>
+  <text x="274" y="517" font-size="11.5" fill="#59636e">--mtp 比对 DFlash 置信度</text>
+  <text x="274" y="535" font-size="11.5" fill="#59636e">BATCH_INVARIANT: 64=1</text>
+  <text x="274" y="553" font-size="11.5" fill="#59636e">多模态逐 token/prefill KL</text>
+
+  <!-- Arrow L1/L2 -> L3 -->
+  <path d="M472 487 H486" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arrow-teal)"/>
+
+  <!-- L3 Card -->
+  <rect x="488" y="400" width="212" height="174" rx="7" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <path d="M488 407 Q488 400 495 400 H693 Q700 400 700 407 V444 H488 Z" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="502" y="417" font-size="11.5" font-weight="700" fill="#0d5e58">L3 · 端到端指纹</text>
+  <text x="502" y="436" font-size="13" font-weight="700" fill="#1c2128">确定性 decode_ppl</text>
+  <text x="502" y="462" font-size="11.5" font-weight="600" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>offline_decode_ppl.json</text>
+  <text x="502" y="481" font-size="11.5" fill="#1c2128">NV EP4/CP2 · ASC EP16/CP8</text>
+  <text x="502" y="499" font-size="11.5" fill="#59636e">DP2 · nextn=5 · ZOS=1</text>
+  <text x="502" y="517" font-size="11.5" fill="#59636e">文本 + 1/3/5 图浮点指纹</text>
+  <text x="502" y="535" font-size="11.5" fill="#911c13" font-weight="600">判等 actual == expected</text>
+  <text x="502" y="553" font-size="11.5" fill="#59636e">Regex / JSON / EBNF 校验</text>
+
+  <!-- Arrow L3 -> L4 -->
+  <path d="M700 487 H714" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arrow-teal)"/>
+
+  <!-- L4 Card -->
+  <rect x="716" y="400" width="212" height="174" rx="7" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <path d="M716 407 Q716 400 723 400 H921 Q928 400 928 407 V444 H716 Z" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="730" y="417" font-size="11.5" font-weight="700" fill="#0d5e58">L4 · 离线大模型评测</text>
+  <text x="730" y="436" font-size="13" font-weight="700" fill="#1c2128">生成/评分解耦评测</text>
+  <text x="730" y="462" font-size="11.5" font-weight="500" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>eval/run_eval → score.py</text>
+  <text x="730" y="481" font-size="11.5" fill="#1c2128">raw_rank → scored.jsonl</text>
+  <text x="730" y="499" font-size="11.5" fill="#59636e">rule/llm 切换 · 覆盖校验</text>
+  <text x="730" y="517" font-size="11.5" fill="#0d5e58" font-weight="600">AIME26: 99.9% (30×32)</text>
+  <text x="730" y="535" font-size="11.5" fill="#0d5e58" font-weight="600">GPQA Diamond: 93.4%</text>
+  <text x="730" y="553" font-size="11.5" fill="#0d5e58" font-weight="600">HLE: 42.6% (2500/342图)</text>
+
+  <!-- Bottom Gate Verdict Bar -->
+  <rect x="32" y="584" width="648" height="28" rx="6" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="46" y="602" font-size="11.5" font-weight="600" fill="#911c13">阻断门禁：超 15%/3.0 μs · logprob 漂移 · decode_ppl 不等 · 覆盖不全 → 阻断并回流</text>
+
+  <rect x="692" y="584" width="236" height="28" rx="6" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="810" y="602" font-size="11.5" font-weight="700" fill="#0d5e58" text-anchor="middle">L0–L4 全通过 → 锁定发布基线</text>
+</svg>

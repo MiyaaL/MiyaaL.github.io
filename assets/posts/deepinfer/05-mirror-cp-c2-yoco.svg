@@ -1,0 +1,190 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="658" viewBox="0 0 960 658" role="img" aria-labelledby="title desc" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="title">Zigzag Mirror-CP、本地 C2 压缩与 YOCO 边界重整协同流水</title>
+  <desc id="desc">展示 DeepInfer 在 Context Parallel 下的完整协同流水：C++ 仅传紧凑序列描述符并由设备端展开全序元数据，随后按 Zigzag Mirror (r, 2*cp-1-r) 与 layout_compress_ratio=2 切分使 C2 相邻对严格 rank-local；编码器层以 stage="compute" 本地压缩并经 BucketBuffer 异步 All-Gather 将主 KV 流量降至 1/8，同时用紧凑 FP32 状态尾包同步 ca_state；进入 YOCO L20 边界后通过 yoco_cp_boundary_fused 依据 n_owners 选择单 Owner cp.broadcast 快路径或 cp.all_gather，并在 Consumer 层以 layout_compress_ratio=1 重新均分紧凑 query。</desc>
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#a15c07"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <!-- White canvas -->
+  <rect width="960" height="658" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="27" font-size="15" font-weight="700" fill="#1c2128">Zigzag Mirror-CP、本地 C2 压缩与 YOCO 边界重整协同流水</text>
+  <text x="24" y="46" font-size="12" fill="#59636e">设备端元数据展开 · layout_compress_ratio=2 消除 C2 跨卡撕裂 · 1/8 流量 BucketBuffer · 单 Owner 广播快路径</text>
+
+  <!-- Legend -->
+  <rect x="24" y="56" width="10" height="10" rx="2" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="40" y="65" font-size="11.5" fill="#59636e">CP Rank 0 / 广播快路径</text>
+  <rect x="210" y="56" width="10" height="10" rx="2" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="226" y="65" font-size="11.5" fill="#59636e">Mirror 切分 / YOCO 边界</text>
+  <rect x="406" y="56" width="10" height="10" rx="2" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="422" y="65" font-size="11.5" fill="#59636e">C2 压缩 / BucketBuffer</text>
+  <rect x="600" y="56" width="10" height="10" rx="2" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="616" y="65" font-size="11.5" fill="#59636e">FP32 尾包 / ca_state</text>
+  <rect x="778" y="56" width="10" height="10" rx="2" fill="#fceeed" stroke="#b42318" stroke-width="1.2"/>
+  <text x="794" y="65" font-size="11.5" fill="#59636e">尾偏斜 / 多 Owner 回退</text>
+
+  <line x1="24" y1="74" x2="936" y2="74" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- ================= BAND 1: Device Expansion & Zigzag Mirror-CP ================= -->
+  <rect x="20" y="82" width="920" height="164" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="102" font-size="11.5" font-weight="700" fill="#5638a3" letter-spacing="0.03em">1 · 设备端元数据展开与 ZIGZAG MIRROR-CP 切分（以 CP=4 为例，因果 FLOP 严格均衡）</text>
+
+  <!-- Left Zone: C++ descriptors -> Device-side expansion -->
+  <rect x="36" y="112" width="346" height="46" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="50" y="131" font-size="13" font-weight="700" fill="#1c2128">C++ 紧凑描述符 → 零放大广播</text>
+  <text x="50" y="149" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>cp_prefill_seq_info + store_blocks</text>
+
+  <path d="M209 158 V169" fill="none" stroke="#6d4bc4" stroke-width="1.4" marker-end="url(#arr-purple)"/>
+
+  <rect x="36" y="170" width="346" height="66" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="50" y="189" font-size="13" font-weight="700" fill="#5638a3" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>prepare_cp_prefill_metadata</text>
+  <text x="50" y="208" font-size="11.5" fill="#1c2128">设备端原地展开全序 positions 与缓存写索引</text>
+  <text x="50" y="226" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>prepare_cp_mirror(layout_compress_ratio=2)</text>
+
+  <path d="M382 203 H403" fill="none" stroke="#6d4bc4" stroke-width="1.5" marker-end="url(#arr-purple)"/>
+
+  <!-- Right Zone: Visual Zigzag Mirror-CP (r, 2*cp - 1 - r) -->
+  <rect x="404" y="112" width="520" height="124" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="418" y="132" font-size="13" font-weight="700" fill="#1c2128">Zigzag Mirror 布局：rank r 持有 (r, 2·cp-1-r)</text>
+
+  <!-- 8 Sequence Chunks Strip (x=418..910, 8*58 + 7*4 = 492) -->
+  <rect x="418" y="142" width="58" height="38" rx="5" fill="#edf4fc" stroke="#245da6" stroke-width="1.3"/>
+  <text x="447" y="158" font-size="11.5" font-weight="700" fill="#1b4b8a" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>C0</text>
+  <text x="447" y="174" font-size="11.5" fill="#1b4b8a" text-anchor="middle">R0</text>
+
+  <rect x="480" y="142" width="58" height="38" rx="5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.1"/>
+  <text x="509" y="158" font-size="11.5" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>C1</text>
+  <text x="509" y="174" font-size="11.5" fill="#5638a3" text-anchor="middle">R1</text>
+
+  <rect x="542" y="142" width="58" height="38" rx="5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.1"/>
+  <text x="571" y="158" font-size="11.5" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>C2</text>
+  <text x="571" y="174" font-size="11.5" fill="#5638a3" text-anchor="middle">R2</text>
+
+  <rect x="604" y="142" width="58" height="38" rx="5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.1"/>
+  <text x="633" y="158" font-size="11.5" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>C3</text>
+  <text x="633" y="174" font-size="11.5" fill="#5638a3" text-anchor="middle">R3</text>
+
+  <rect x="666" y="142" width="58" height="38" rx="5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.1"/>
+  <text x="695" y="158" font-size="11.5" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>C4</text>
+  <text x="695" y="174" font-size="11.5" fill="#5638a3" text-anchor="middle">R3</text>
+
+  <rect x="728" y="142" width="58" height="38" rx="5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.1"/>
+  <text x="757" y="158" font-size="11.5" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>C5</text>
+  <text x="757" y="174" font-size="11.5" fill="#5638a3" text-anchor="middle">R2</text>
+
+  <rect x="790" y="142" width="58" height="38" rx="5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.1"/>
+  <text x="819" y="158" font-size="11.5" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>C6</text>
+  <text x="819" y="174" font-size="11.5" fill="#5638a3" text-anchor="middle">R1</text>
+
+  <rect x="852" y="142" width="58" height="38" rx="5" fill="#edf4fc" stroke="#245da6" stroke-width="1.3"/>
+  <rect x="888" y="144" width="20" height="5" rx="2" fill="#b42318"/>
+  <text x="881" y="158" font-size="11.5" font-weight="700" fill="#1b4b8a" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>C7</text>
+  <text x="881" y="174" font-size="11.5" fill="#1b4b8a" text-anchor="middle">R0</text>
+
+  <text x="418" y="201" font-size="11.5" fill="#1b4b8a">各 rank 因果块号和恒为 7；长序列末尾 140 token 全落 C7 (Rank 0)</text>
+  <text x="418" y="220" font-size="11.5" fill="#0d5e58">layout_compress_ratio=2：按绝对位置成对划分 C2 组，严格 rank-local</text>
+
+  <!-- Connector Band 1 -> Band 2 -->
+  <path d="M480 246 V265" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- ================= BAND 2: Two-Stage Local C2 Compression & BucketBuffer ================= -->
+  <rect x="20" y="266" width="920" height="174" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="286" font-size="11.5" font-weight="700" fill="#0d5e58" letter-spacing="0.03em">2 · 编码器压缩层（L2–L19）：两阶段本地 C2 压缩与 BUCKETBUFFER 异步通信</text>
+
+  <!-- Track A: Main KV Path -->
+  <rect x="36" y="296" width="328" height="62" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="50" y="315" font-size="13" font-weight="700" fill="#0d5e58">阶段一：本地 C2 压缩 (stage="compute")</text>
+  <text x="50" y="333" font-size="11.5" fill="#1c2128">只读旧 ca_state 复原首残组，本地压为 BF16</text>
+  <text x="50" y="350" font-size="11.5" fill="#0d5e58" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>FP32 [L, 2D] → BF16 [L/2, D]</text>
+
+  <path d="M364 327 H595" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+  <rect x="376" y="307" width="208" height="40" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="480" y="323" font-size="11.5" font-weight="700" fill="#0d5e58" text-anchor="middle">BucketBuffer All-Gather</text>
+  <text x="480" y="340" font-size="11.5" font-weight="600" fill="#1c2128" text-anchor="middle">主 KV 通信量降至 1/8</text>
+
+  <rect x="596" y="296" width="328" height="62" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="610" y="315" font-size="13" font-weight="700" fill="#0d5e58">异步计算重叠 + 全局主 KV 落盘</text>
+  <text x="610" y="333" font-size="11.5" fill="#1c2128">与 _project_q_b 及 SWA 侧流拷贝重叠</text>
+  <text x="610" y="350" font-size="11.5" fill="#59636e">finish() 按 plan["reverse"] 写全局主 KV</text>
+
+  <!-- Track B: Compact FP32 State Tails -->
+  <rect x="36" y="368" width="328" height="62" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="50" y="387" font-size="13" font-weight="700" fill="#854b05">阶段二：提取紧凑 FP32 状态尾包</text>
+  <text x="50" y="405" font-size="11.5" fill="#1c2128">cp_compress_plan 按 tail_index 打包</text>
+  <text x="50" y="422" font-size="11.5" fill="#59636e">体量仅与序列数成正比（无关上下文长度）</text>
+
+  <path d="M364 399 H595" fill="none" stroke="#a15c07" stroke-width="1.6" marker-end="url(#arr-amber)"/>
+  <rect x="376" y="379" width="208" height="40" rx="8" fill="#ffffff" stroke="#a15c07" stroke-width="1"/>
+  <text x="480" y="395" font-size="11.5" font-weight="700" fill="#854b05" text-anchor="middle">紧凑尾包 cp.all_gather</text>
+  <text x="480" y="412" font-size="11.5" fill="#59636e" text-anchor="middle">每序列 ≤ tail_size 行</text>
+
+  <rect x="596" y="368" width="328" height="62" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="610" y="387" font-size="13" font-weight="700" fill="#854b05">stage="store" 原地同步 ca_state</text>
+  <text x="610" y="405" font-size="11.5" fill="#1c2128">按 plan["tail_gather"] 还原尾状态</text>
+  <text x="610" y="422" font-size="11.5" fill="#59636e">保障续跑与回退时各 rank 状态一致</text>
+
+  <!-- Connector Band 2 -> Band 3 -->
+  <path d="M480 440 V459" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- ================= BAND 3: YOCO L20 Boundary Compaction ================= -->
+  <rect x="20" y="460" width="920" height="184" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="480" font-size="11.5" font-weight="700" fill="#5638a3" letter-spacing="0.03em">3 · YOCO L20 边界重整（LAYER == N_PREFILL_LAYER）：单 OWNER 广播快路径与 CONSUMER 再均衡</text>
+
+  <!-- Left Card: yoco_cp_boundary_fused -->
+  <rect x="36" y="490" width="256" height="142" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="50" y="510" font-size="13" font-weight="700" fill="#5638a3" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>yoco_cp_boundary_fused</text>
+  <text x="50" y="530" font-size="11.5" fill="#1c2128">仅保留每序列末 KEEP_TOKENS=140</text>
+  <text x="50" y="548" font-size="11.5" fill="#911c13">长序列末 140 行常全落 C7 (R0)</text>
+  <line x1="50" y1="560" x2="278" y2="560" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="50" y="578" font-size="11.5" fill="#59636e">融合生成 contrib / boundary 索引</text>
+  <text x="50" y="596" font-size="11.5" fill="#59636e">C++ 预统计保留行持有数 n_owners</text>
+  <text x="50" y="614" font-size="11.5" fill="#59636e">统一压缩 hidden / mHC / topk</text>
+
+  <!-- Branch split connectors -->
+  <path d="M292 561 H308 V523 H323" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <path d="M308 561 V599 H323" fill="none" stroke="#b42318" stroke-width="1.5" marker-end="url(#arr-red)"/>
+
+  <!-- Upper Branch: Single-owner broadcast fast path -->
+  <rect x="324" y="490" width="310" height="66" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="338" y="510" font-size="13" font-weight="700" fill="#1b4b8a">n_owners == 1（单 Owner 快路径）</text>
+  <text x="338" y="529" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>cp.broadcast(contrib, src=owner)</text>
+  <text x="338" y="547" font-size="11.5" fill="#59636e">免开 BucketBuffer，仅发单份贡献</text>
+
+  <!-- Lower Branch: Multi-owner all_gather fallback -->
+  <rect x="324" y="566" width="310" height="66" rx="7" fill="#fceeed" stroke="#b42318" stroke-width="1.2"/>
+  <text x="338" y="586" font-size="13" font-weight="700" fill="#911c13">n_owners &gt; 1（多 Owner 回退）</text>
+  <text x="338" y="605" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>BucketBuffer cp.all_gather(contrib)</text>
+  <text x="338" y="623" font-size="11.5" fill="#59636e">多 rank 共持保留行时聚合完整贡献</text>
+
+  <!-- Merge connectors -->
+  <path d="M634 523 H650 V599 H634" fill="none" stroke="#59636e" stroke-width="1.4"/>
+  <path d="M650 561 H665" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+
+  <!-- Right Card: Consumer compact-mirror -->
+  <rect x="666" y="490" width="258" height="142" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="680" y="510" font-size="13" font-weight="700" fill="#0d5e58">Consumer 层 compact-mirror</text>
+  <text x="680" y="530" font-size="11.5" fill="#1c2128">compact query 重新 Zigzag 均分</text>
+  <text x="680" y="548" font-size="11.5" fill="#0d5e58" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>layout_compress_ratio = 1 (C1)</text>
+  <line x1="680" y1="560" x2="910" y2="560" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="680" y="578" font-size="11.5" fill="#1c2128">L20 完整 KV 已由 full 分支写完</text>
+  <text x="680" y="596" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>V4Attention._store_yoco_full_kv</text>
+  <text x="680" y="614" font-size="11.5" fill="#59636e">Decode 复制注意力 (use_cp=False)</text>
+</svg>

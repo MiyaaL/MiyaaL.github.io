@@ -4,7 +4,7 @@ date: 2026-12-08 12:00:00 +0800
 description: "基于 deepinfer（commit 68f0edb）源码，剖析 DeepSeek-V4.1-Flash 的 40+3 层共享拓扑、mHC、Engram 条件记忆、全栈低精度与多模态流水线的算法-系统协同设计。"
 tags: [LLM, Inference, DeepInfer]
 math: true
-mermaid: true
+mermaid: false
 ---
 
 大模型在线服务的成本边界，从来不是单靠推理框架压榨出来的，而是模型结构与系统硬件在第一性原理上共同收敛的结果。开源仓库 `deepseek-ai/deepinfer`（本文基线为 `main` 分支 commit `68f0edb`）承载了 DeepSeek-V4.1-Flash 的大规模生产推理引擎。顺着它的模型定义、算子融合与并行原语往下读，会发现 V4.1-Flash 几乎每一个核心结构创新——跨层 KV/索引共享、YOCO 编解码切分、Shifted mHC 四路残差主干、主机内存卸载的 Engram 条件记忆、W4A8/FP4 全栈低精度，以及解耦的多模态视觉链路——都精准对应着超节点集群中的显存带宽、互联流量或存储成本瓶颈。
@@ -57,24 +57,9 @@ mermaid: true
 | `L20–L39` | YOCO Consumer（20 层） | `1`（C1） | SWA + C1 Sparse MLA（`index_topk=512`） | `20`（20 层全共享） | `20, 24, 28, 32, 36`（每 4 层重算） | `L20` 为候选块源层（2048×8 块）；`L37–L39` 抽取 DFlash 特征 |
 | `L40–L42`（运行时层号） | DFlash 草稿（3 层） | `0` | 纯 SWA（窗宽 128），独立缓存 | 各自独立 | 无 | 精简 MoE（128 路由专家 Top-3 + 1 共享专家）、`MarkovGPTHead`（秩 256）、`ConfidenceHead` |
 
-下面用数据流图串联起从输入 Embedding 到 DFlash 输出的完整拓扑，以及关键跨层信息的流向：
+下面用架构数据流图串联起从输入 Embedding 到 DFlash 输出的完整拓扑，以及关键跨层信息的流向：
 
-```mermaid
-flowchart TD
-    In["Token IDs + Raw RGB Images"] --> Emb["MultimodalEmbedding / ViT + MlpProjector"]
-    In -.->|"DeepseekModel.forward 入口异步发射"| EngFetch["EngramRuntime.fetch (主机内存单边 RDMA 预取)"]
-    Emb --> Expand["expand_to_mhc: 4 路残差主干 (n, 4, 5120)"]
-    Expand --> L01["L0-L1: 纯 SWA (窗宽 128)"]
-    EngFetch -.->|"L1 hook"| L01
-    L01 --> Enc["L2-L19 (Encoder, C2 压缩): KV/Index-K/TopK 源 = L2, L8, L14"]
-    EngFetch -.->|"L14 hook"| Enc
-    Enc --> Bound["L20 YOCO 截断边界 (compact_yoco_boundary)"]
-    Bound -->|"full_hidden 仅更新 L20 主 KV/Index-K"| L20KV["L20 全局主 KV + Index-K + 2048x8 候选块源"]
-    Bound -->|"compact 尾部序列继续前向"| Cons["L20-L39 (YOCO Consumer, C1): TopK 源 = L20/24/28/32/36"]
-    L20KV -.->|"跨 20 层共享主 KV / Index-K / 候选块"| Cons
-    Cons -->|"L37-L39 提取注意力输入特征"| DFlash["DFlash L40-L42 (3 层 SWA + 128E Top-3 MoE)"]
-    Cons --> FinalMix["Shifted mHC 末层 pre_layer_mix + output_norm + LM Head"]
-```
+![DeepSeek-V4.1-Flash 40+3 层异构拓扑与跨层共享数据流](/assets/posts/deepinfer/01-v41f-topology-codesign.svg)
 
 这种拓扑背后是极致的存储与算力压缩：全网 40 个主干层中，真正持有压缩 KV 投影 `PackedWkv` 并持久化主 KV 缓存（`ca_cache`）的只有 **4 个 KV 源层（L2、L8、L14、L20）**，后 20 层全部复用 L20 的单份主 KV；而承担稀疏索引计算的 `MQAIndexer` 只在 **8 个索引源层（L2、L8、L14、L20、L24、L28、L32、L36）** 实例化（见 `v4_modules/builder.py` 的 `V41Builder._build_block` 与 `_attach_shared_index_k`）。更进一步，L20 还是 `candidate_source_layer_id`，在 `candidate_block_size=8` 的块粒度上以 `max` 归约筛出 `candidate_topk_blocks=2048` 个候选块（覆盖 $2048 \times 8 = 16{,}384$ 个候选 token，远大于最终 `index_topk=512`），后续消费者中的四个索引源层（L24/28/32/36）只需在这 2048 个候选块内打分选 Top-512，无需反复扫描百万级全上下文。
 
@@ -184,6 +169,10 @@ Engram 的寻址分为静态词表归一化与多头质数哈希两步：
 1. 调用 `embed_hook()` 收割已就绪的 FP8 嵌入向量（拼接后宽度 $3 \times 8 \times 256 = 6144$）及 TMA 对齐列主序 UE8M0 scale；
 2. 通过 FP8 `fused_kv_projection` 一次性投影到 `5120 × (4 + 1) = 25,600` 维，拆形为 `[total_q, 5, 5120]`；
 3. 调用 `tile_kernels.engram.engram_gate_fwd`，利用加载期已预先融合的 `weight_fused`（来自 `engram.q_weight` 与 `engram.k_weight`），结合 `image_token_mask=images_seq_mask`，将条件记忆门控结果原地（`inplace=True`）注入四路残差主干。
+
+下图将第 3 节的 Shifted mHC 单核融合路径与第 4 节的 Engram 主机内存 RDMA 异步预取时间线合在一张视图中，串联起常规子层经 `deep_gemm.mega_mhc` 零拷贝直达 `SymmBuffer` 的主路径，以及 `L1/L14` 在 `hc_post_intervention` 处收割后台预取并原地注入四路残差主干的汇合点：
+
+![Shifted mHC 融合内核与 Engram 主机内存 RDMA 异步预取流水线](/assets/posts/deepinfer/01-mhc-engram-pipeline.svg)
 
 ## 5. 全栈低精度图谱与多模态 VL 流水线
 

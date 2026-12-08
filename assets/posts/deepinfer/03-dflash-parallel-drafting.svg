@@ -1,0 +1,201 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="656" viewBox="0 0 960 656" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">DSpark / DFlash 并行块草稿与状态闭环架构</title>
+  <desc id="d">DeepSeek-V4.1-Flash 的 DSpark / DFlash 端到端架构：主模型 CUDA Graph 在 L37–L39 执行 dflash_input_store 并在图内完成 update_main_cache 写入 SWA 环形缓存；同流顺序回放的 TargetSampling CUDA Graph 读取 MTPInfoPool 完成拒绝采样并输出 VerifiedContext；DFlashCudaGraphRunner 在固定步幅 B=5 下经块输入嵌入、get_fused_dflash_get_input、3 层纯 SWA 轻量 MoE、一次性 lm_head、5 步秩 256 Markov 修正与 ConfidenceHead 及防碰撞采样后，由 store_mtp_info_tl 双写 GPU 池与 UVA 锁页主机，并在命中 stop_token 时清零下轮置信度。</desc>
+  <defs>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1.2 L9 5 L0 8.8 Z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1.2 L9 5 L0 8.8 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1.2 L9 5 L0 8.8 Z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1.2 L9 5 L0 8.8 Z" fill="#a15c07"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1.2 L9 5 L0 8.8 Z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <!-- Root Canvas -->
+  <rect width="960" height="656" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="20" y="28" font-size="15" font-weight="700" fill="#1c2128">DSpark / DFlash 并行块草稿与状态闭环架构</text>
+  <text x="20" y="48" font-size="12" fill="#59636e">DeepSeek-V4.1-Flash (L0–L39 主模型 + L40–L42 草稿层) · 同流 CUDA Graph 顺序回放与零拷贝交接</text>
+
+  <!-- Legend -->
+  <rect x="476" y="16" width="10" height="10" rx="2" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="491" y="25" font-size="11.5" fill="#59636e">主模型图</text>
+  <rect x="556" y="16" width="10" height="10" rx="2" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="571" y="25" font-size="11.5" fill="#59636e">验证 / 池</text>
+  <rect x="638" y="16" width="10" height="10" rx="2" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="653" y="25" font-size="11.5" fill="#59636e">DFlash 草稿</text>
+  <rect x="742" y="16" width="10" height="10" rx="2" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="757" y="25" font-size="11.5" fill="#59636e">UVA 主机</text>
+  <rect x="830" y="16" width="10" height="10" rx="2" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="845" y="25" font-size="11.5" fill="#59636e">Stop 清零</text>
+
+  <line x1="20" y1="60" x2="940" y2="60" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- Panel 1: Main Model CUDA Graph -->
+  <rect x="20" y="70" width="920" height="132" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="89" font-size="11.5" font-weight="700" fill="#1b4b8a">1 · MAIN MODEL CUDA GRAPH (Step N · L0–L39 · 主图内捕获 update_main_cache)</text>
+
+  <!-- Card 1A -->
+  <rect x="34" y="99" width="274" height="91" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="48" y="118" font-size="13" font-weight="700" fill="#1b4b8a">L37–39 特征捕获</text>
+  <text x="48" y="137" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>attn_norm + dflash_input_store</text>
+  <text x="48" y="155" font-size="11.5" fill="#59636e">4 路 HC 残差 FP32 顺序累加均值</text>
+  <text x="48" y="173" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>dflash_input [n, 3×5120] BF16</text>
+
+  <!-- Arrow 1A -> 1B -->
+  <path d="M308 144 H333" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <!-- Card 1B -->
+  <rect x="336" y="99" width="282" height="91" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="350" y="118" font-size="13" font-weight="700" fill="#1b4b8a">DFlash.update_main_cache</text>
+  <text x="350" y="137" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>projection 15360→5120 + norm</text>
+  <text x="350" y="155" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>main_kv_proj (5120→3×512)</text>
+  <text x="350" y="173" font-size="11.5" fill="#59636e">RMSNorm + RoPE + MXFP8 (e4m3)</text>
+
+  <!-- Arrow 1B -> 1C -->
+  <path d="M618 144 H643" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <!-- Card 1C -->
+  <rect x="646" y="99" width="280" height="91" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="660" y="118" font-size="13" font-weight="700" fill="#1b4b8a">3 层 SWA 环形缓存 (swa_cache)</text>
+  <text x="660" y="137" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>swa_block_size ≥ 144 (128+16)</text>
+  <text x="660" y="155" font-size="11.5" fill="#59636e">验证前全量写回 · 无需接收掩码</text>
+  <text x="660" y="173" font-size="11.5" fill="#59636e">被拒槽位读取前必被新草稿覆写</text>
+
+  <!-- Panel 2: TargetSampling CUDA Graph -->
+  <rect x="20" y="232" width="294" height="232" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="250" font-size="11.5" font-weight="700" fill="#0d5e58">2 · TARGETSAMPLING GRAPH</text>
+
+  <!-- Card 2A -->
+  <rect x="34" y="259" width="266" height="94" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="48" y="278" font-size="13" font-weight="700" fill="#0d5e58">TargetSampling 拒绝采样</text>
+  <text x="48" y="297" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>prepare_verification_input_tl</text>
+  <text x="48" y="315" font-size="11.5" fill="#59636e">tag="default" · 位置哈希 10000019</text>
+  <text x="48" y="333" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>get_accept_result + finalize</text>
+
+  <!-- Arrow 2A -> 2B -->
+  <path d="M202 353 V367" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+
+  <!-- Card 2B -->
+  <rect x="104" y="370" width="196" height="82" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="118" y="389" font-size="13" font-weight="700" fill="#0d5e58">VerifiedContext</text>
+  <text x="118" y="407" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>golden_tokens</text>
+  <text x="118" y="424" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>last_valid_offset</text>
+  <text x="118" y="441" font-size="11.5" fill="#911c13" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>emitted_stop_token</text>
+
+  <!-- Panel 3: MTPInfoPool -->
+  <rect x="20" y="482" width="294" height="156" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="84" y="501" font-size="11.5" font-weight="700" fill="#0d5e58">3 · 常驻 GPU 状态池 (先读后写)</text>
+
+  <!-- Card 3A -->
+  <rect x="34" y="511" width="266" height="114" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="48" y="530" font-size="13" font-weight="700" fill="#0d5e58">MTPInfoPool (固定 slot 寻址)</text>
+  <text x="48" y="549" font-size="11.5" fill="#59636e">调度器分配 slot 1..max_num_seqs</text>
+  <text x="48" y="567" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>token_ids / logprobs</text>
+  <text x="48" y="585" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>raw confidence (校准统计)</text>
+  <text x="48" y="603" font-size="11.5" fill="#59636e">Slot 0 保留 pad_token 与 -inf 常量</text>
+
+  <!-- Panel 4: DFlash CUDA Graph -->
+  <rect x="340" y="232" width="600" height="406" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="354" y="250" font-size="11.5" font-weight="700" fill="#5638a3">4 · DFlashCudaGraphRunner (Stride B=5 · L40–L42)</text>
+
+  <!-- Card 4A1 -->
+  <rect x="354" y="259" width="256" height="64" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="368" y="278" font-size="13" font-weight="700" fill="#5638a3">块输入嵌入 (Stride B=5)</text>
+  <text x="368" y="296" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>[golden, noise×4]</text>
+  <text x="368" y="313" font-size="11.5" fill="#59636e">noise_id=128799 · 共享 embed</text>
+
+  <!-- Card 4A2 -->
+  <rect x="354" y="333" width="256" height="70" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="368" y="352" font-size="13" font-weight="700" fill="#5638a3">get_fused_dflash_get_input</text>
+  <text x="368" y="370" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>dflash_kv_index [N×5, 192]</text>
+  <text x="368" y="388" font-size="11.5" fill="#59636e">128 历史主 K + 5 本轮草稿 K</text>
+
+  <!-- Arrows 4A1/4A2 -> 4B -->
+  <path d="M610 291 H633" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+  <path d="M610 368 H633" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <!-- Card 4B -->
+  <rect x="636" y="259" width="290" height="144" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="650" y="279" font-size="13" font-weight="700" fill="#5638a3">3× DFlashDecoderLayer (L40–42)</text>
+  <text x="650" y="298" font-size="11.5" fill="#1c2128">纯 SWA (128) + 块内双向全注意力</text>
+  <text x="650" y="316" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>decode_mla_mqa_sparse (swa_cache)</text>
+  <text x="650" y="334" font-size="11.5" fill="#59636e">轻量 MoE: 128 路由专家 / top-3 激活</text>
+  <text x="650" y="352" font-size="11.5" fill="#59636e">shifted HC → hidden_before_norm</text>
+  <text x="650" y="371" font-size="11.5" fill="#5638a3" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>post_norm + lm_head (一次算 5 位)</text>
+
+  <!-- Arrow 4B -> 4C -->
+  <path d="M781 403 V423" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <!-- Card 4C -->
+  <rect x="636" y="426" width="290" height="199" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="650" y="445" font-size="13" font-weight="700" fill="#5638a3">5 步轻量修正与采样 (step_i=0..4)</text>
+  <line x1="648" y1="454" x2="914" y2="454" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="650" y="471" font-size="11.5" font-weight="700" fill="#1c2128">1. MarkovGPTHead (秩 r = 256)</text>
+  <text x="650" y="488" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>ℓ^(i) += W2 · W1[t_{i-1}] (FP32)</text>
+  <line x1="648" y1="498" x2="914" y2="498" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="650" y="515" font-size="11.5" font-weight="700" fill="#1c2128">2. ConfidenceHead (5120+256 → 1)</text>
+  <text x="650" y="532" font-size="11.5" fill="#59636e">hidden_before_norm + w1 · 分步温度</text>
+  <line x1="648" y1="542" x2="914" y2="542" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="650" y="559" font-size="11.5" font-weight="700" fill="#1c2128">3. fused_sample (防碰撞 Philox RNG)</text>
+  <text x="650" y="576" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>tag="mtp" · offset 1000000007</text>
+  <text x="650" y="593" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>pos = (p0+k_r) + (i+1)·10000019</text>
+  <text x="650" y="611" font-size="11.5" fill="#5638a3">输出 draft token / logprobs / p_{r,i}</text>
+
+  <!-- Arrow 4C -> 4D -->
+  <path d="M636 480 H613" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <!-- Card 4D -->
+  <rect x="354" y="426" width="256" height="116" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="368" y="445" font-size="13" font-weight="700" fill="#0d5e58">store_mtp_info_tl 双端写回</text>
+  <text x="368" y="463" font-size="11.5" fill="#59636e">slot==0 跳过 GPU 池 (保 Slot 0)</text>
+  <text x="368" y="480" font-size="11.5" fill="#59636e">双写 GPU 池 + UVA 锁页主机</text>
+  <!-- Stop-token inner red callout -->
+  <rect x="368" y="490" width="228" height="42" rx="6" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="382" y="507" font-size="11" font-weight="700" fill="#911c13">emitted_stop_token 命中时:</text>
+  <text x="382" y="523" font-size="11" fill="#911c13">设备/主机 conf 置 0 (池保原值)</text>
+
+  <!-- Arrow 4D -> 4E -->
+  <path d="M482 542 V559" fill="none" stroke="#a15c07" stroke-width="1.6" marker-end="url(#arr-amber)"/>
+
+  <!-- Card 4E -->
+  <rect x="354" y="562" width="256" height="63" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="368" y="581" font-size="13" font-weight="700" fill="#854b05">MappedHostMemoryTensor</text>
+  <text x="368" y="599" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>token_ids_cpu · conf_cpu</text>
+  <text x="368" y="616" font-size="11.5" fill="#59636e">UVA 直写锁页主机 · 免 D2H 拷贝</text>
+
+  <!-- Cross-Panel Connectors & Opaque Pills (zero text crossings) -->
+  <!-- 1A -> 2A (Step N logits, placed at x=254 clear of Panel 2 kicker) -->
+  <path d="M254 190 V256" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <rect x="191" y="207" width="126" height="20" rx="10" fill="#ffffff" stroke="#245da6" stroke-width="1"/>
+  <text x="254" y="221" text-anchor="middle" font-size="11" font-weight="600" fill="#1b4b8a">Step N logits</text>
+
+  <!-- 1C -> 4B (SWA Main K, placed at x=812 clear of Panel 4 kicker) -->
+  <path d="M812 190 V256" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <rect x="730" y="207" width="164" height="20" rx="10" fill="#ffffff" stroke="#245da6" stroke-width="1"/>
+  <text x="812" y="221" text-anchor="middle" font-size="11" font-weight="600" fill="#1b4b8a">历史 128-tok Main K</text>
+
+  <!-- 3A -> 2A (MTPInfoPool read_slot, at x=62 clear of Panel 3 kicker at x=84) -->
+  <path d="M62 511 V356" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+  <rect x="26" y="401" width="72" height="20" rx="10" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="62" y="415" text-anchor="middle" font-size="11" font-weight="600" fill="#0d5e58">读 slot</text>
+
+  <!-- 2B -> 4A1 & 4A2 (VerifiedContext golden/offset) -->
+  <path d="M300 404 H327 V291 H351" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+  <path d="M327 368 H351" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+
+  <!-- 2B -> 4D (emitted_stop_token red dashed) -->
+  <path d="M300 438 H327 V508 H351" fill="none" stroke="#b42318" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr-red)"/>
+
+  <!-- 4D -> 3A (GPU Pool writeback) -->
+  <path d="M354 534 H327 V568 H303" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+</svg>

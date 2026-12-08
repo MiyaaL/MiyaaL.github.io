@@ -4,7 +4,7 @@ date: 2026-12-08 12:04:00 +0800
 description: "拆解 DeepInfer 面向超节点的去 TP 并行拓扑、Mega-MoE 与 DeepEP-V2 双后端、全设备在线 EPLB 与 UDMA 换权，以及 Zigzag Mirror-CP 与 C2/YOCO 的协同设计。"
 tags: [LLM, Inference, DeepInfer]
 math: true
-mermaid: true
+mermaid: false
 ---
 
 [上一篇](/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)讨论了 DeepInfer 在单引擎层面如何用零开销调度（ZOS）、CUDA Graph 与批不变算子消除主机空泡和数值抖动。当 DeepSeek-V4.1-Flash 部署到 64 至 128 卡超节点集群后，端到端性能的决定因素迅速转向跨卡并行拓扑、MoE 通信融合、专家负载偏斜以及超长序列切分。
@@ -179,22 +179,7 @@ $$
 - **Ascend 950DT 域内 `NpuUdmaShuffleOps`**：基于 `aclshmem` 的 **UDMA** 单边读取。初始化阶段，`configure_mirrors` 汇总所有同构布局组的 2 MiB 对齐容量，rank 0 广播 bootstrap `uid` 共建进程级对称堆，`_mirror_layout` 将单层多张量紧凑打包为连续字节缓冲。`configure_udma` 按规模自适应配置 QP：**单机（`peer_count <= 8`）使用 4 个直连 MESH QP**（`qp_idx == 0` 绑定 `ACLSHMEM_NET_LAYER_0`，其余 3 个绑定 `ACLSHMEM_NET_LAYER_1`），**跨机（`peer_count > 8`）切为 1 个 CLOS QP** 转按 peer 并行。运行时，`prepare_dynamic_table` 将 `routes` 按 peer 分组并按字节数降序排序（每片基准 `DESCRIPTORS_PER_SLICE = 14`，让大权重均匀分摊至多个 QP），打包成紧凑 SoA 描述符表经 pinned memory 异步传卡，在专用 `_remote_stream` 上发射 `eplb_udma_fused_peer_dynamic_get_kernel`：每个 AI Vector core block 独占一个 `(peer, qp_idx)`，通过 `remote_heap + (src - local_heap)` 换算对端注册地址，跨步调用 `aclshmemi_udma_read` 并 `aclshmemx_udma_qp_quiet`。`_shuffle_layer_intranode` 趁 `_remote_stream` 执行远端 UDMA GET 时，在主计算流并行完成 `intra_copies`；而 `remote_read` 返回的 `wait()` 闭包会显式捕获 `table` 引用直至 `current.wait_stream(remote)` 汇合，防止内存分配器在 UDMA 核函数尚未读完前提前回收描述符表，汇合后再执行 `local_fills` 与 `aclshmemx_barrier_all_on_stream`。
 - **跨机回退 `expert_model_parallel_shuffle_inplace`**：当 EP 跨越 Scale-Up 域时，使用单层 `recv_buffers` 配合按 `(rank_diff % DEEPINFER_REARRANGE_P2P_GROUPS)` 分桶的 `dist.batch_isend_irecv` 分批点对点换权。
 
-```mermaid
-flowchart TD
-    A["mega_mhc (HC post+pre+RMSNorm+MXFP8)"] -->|"原地写 x / x_sf / shared_l1_acts_sf"| B["deep_gemm.SymmBuffer (主模型与 DFlash 别名复用)"]
-    C["bf16_mega_gate (BF16 路由+双偏置+EPLB 映射)"] -->|"原地写 topk_idx / topk_weights"| B
-    B --> D["fp8_fp4_mega_moe (单核融合 Dispatch+Routed+Shared+Combine)"]
-    D -->|"累加 expert_count"| E["update_eplb_step (CUDA Graph 内环形统计, 零主机同步)"]
-    E -->|"满重排周期"| F["分布式 TileLang 求解 (eplb_replicate + eplb_batch_greedy)"]
-    F --> G["单层镜像原地换权 (_IntranodePlan: intra_copies / routes / local_fills)"]
-    G --> H1["CUDA 域内: symm_mem NVLink IPC"]
-    G --> H2["Ascend 950DT: aclshmem 多链路 UDMA (4 MESH QP / 1 CLOS QP)"]
-    G --> H3["跨机回退: 分桶 batch_isend_irecv"]
-    H1 --> I["三张映射表原地 .copy_() (保持 CUDA Graph 设备指针有效)"]
-    H2 --> I
-    H3 --> I
-    I -->|"下步路由生效"| C
-```
+![Mega-MoE 零拷贝流水与全设备在线 EPLB 换权闭环](/assets/posts/deepinfer/05-mega-moe-online-eplb.svg)
 
 ## 4. Zigzag Mirror-CP 与 C2 压缩、YOCO 截断的深度协同
 
@@ -233,20 +218,7 @@ $$
 - **重新 Zigzag 切分**：以 `yoco_consumer_cu_seqlens_q` 与原始 `cu_seqlens_k` 重新调用 `prepare_cp_mirror(..., layout_compress_ratio=1)`（不仅 L20 完整 KV 已由 full 分支写完，consumer 侧本身为 C1 且不再基于 compact query 生成 C2 压缩 KV），把紧凑 query 重新均分给全部 CP rank。
 - **单 Owner 广播快路径 vs All-Gather**：融合核函数 `yoco_cp_boundary_fused` 一次性生成本卡贡献索引 `yoco_cp_contrib_index` 与目标回取索引 `yoco_cp_boundary_index`。C++ 侧 `fill_yoco_consumer_cp_scalars` 预先统计持有保留行的 rank 数 `n_owners` 并写入 `yoco_consumer_cp_contrib_owner`：当 `n_owners == 1` 时，`yoco_boundary_compact` 直接走 **`cp.broadcast(contrib, src=owner)` 快路径**（免开 `BucketBuffer` session，只传单份贡献并在索引中扣除 `owner * contrib_pad_len`）；仅多 rank 共持保留行时才回退 `cp.all_gather(contrib)`。`compact_yoco_boundary` 将这一机制统一施加于 `hidden_states`、4 路 mHC 残差 `HCLazyPostData`（经 `gather_hc_lazy`）以及 `topk_indices` / `block_candidate_idxs`。
 
-```mermaid
-flowchart TD
-    S0["C++ 紧凑描述符 (cp_prefill_seq_info + store_blocks)"] --> S1["设备端展开全序缓存写索引 (prepare_cp_prefill_metadata)"]
-    S1 --> S2["Zigzag Mirror 切分 (prepare_cp_mirror, layout_compress_ratio=2)"]
-    S2 --> S3["本地 C2 压缩 stage=compute (读旧 ca_state, FP32 2D 压为 BF16 D)"]
-    S2 --> S4["提取每序列末尾 FP32 状态尾包 (cp_compress_plan)"]
-    S3 -->|"BucketBuffer 异步 All-Gather (数据量降至 1/8)"| S5["与 Q 投影及索引器计算重叠, 还原全局顺序写主 KV"]
-    S4 -->|"紧凑尾包 All-Gather"| S6["stage=store 原地同步各 rank ca_state"]
-    S5 --> S7["YOCO 边界 (layer == n_prefill_layer, yoco_cp_boundary_fused)"]
-    S7 -->|"n_owners == 1 (如长序列全落 rank 0)"| S8["单 Owner 快路径: cp.broadcast(contrib, src=owner)"]
-    S7 -->|"n_owners > 1"| S9["多 Owner 路径: BucketBuffer cp.all_gather(contrib)"]
-    S8 --> S10["Consumer 层 compact-mirror (layout_compress_ratio=1) + 全量 KV 已由 consumer_full_hidden 写入"]
-    S9 --> S10
-```
+![Zigzag Mirror-CP、本地 C2 压缩与 YOCO 边界重整协同流水](/assets/posts/deepinfer/05-mirror-cp-c2-yoco.svg)
 
 最后，在启用 `cp_size > 1` 的混合引擎中，Decode 阶段为何选择**复制注意力而保持 EP/ENP 切分**？Prefill 期间每个 CP rank 在每层 All-Gather 后均已将完整新 KV 写入本地缓存，天然持有全量上下文；而 Decode 每步仅推进 $1 + \text{nextn}$ 个 query token，若再沿 CP 切分不仅引入延迟敏感的逐层集合通信，还会进一步削弱小 batch 注意力与 CUDA Graph 效率。因此，`V4Attention.forward` 在 Decode 恒置 `use_cp = False`，`cuda_graph_runner.py` 的 `_run_model` 在图内经 `input_metadata_device.broadcast()` 将完整 Decode 元数据复制到所有 CP rank（DFlash 亦经 `cp_broadcast_multi_tensor` 广播 `last_valid_offset` 与 `golden_tokens`），全员运行相同注意力前向（仅 driver rank 采样），同时照常以各自的本地分片参与 EP 与 ENP 通信。
 

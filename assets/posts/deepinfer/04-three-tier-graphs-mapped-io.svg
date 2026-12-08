@@ -1,0 +1,200 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="620" viewBox="0 0 960 620" role="img" aria-labelledby="title desc" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="title">DeepInfer 三层共享池图捕获与 MappedHostMemoryTensor 零拷贝 I/O 架构</title>
+  <desc id="desc">展示 DeepInfer 共享 graph_memory_pool 与 graph_stream 顺序捕获 Main、TargetSampling、DFlash 三层图，结合 MTPInfoPool 固定设备池与 MappedHostMemoryTensor（UVA / pinned_mem_register:True）实现零拷贝双向主机读写，并由 pending_read、sample_end_evt、ready_evt 护栏消除竞争冒险。</desc>
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#a15c07"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <rect width="960" height="620" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="30" font-size="15" font-weight="700" fill="#1c2128">三层共享池图捕获与 MappedHostMemoryTensor 零拷贝 I/O 架构</text>
+  <text x="24" y="50" font-size="12" fill="#59636e">主模型 / 目标采样 / DFlash 共享 graph_memory_pool 与 graph_stream，经统一虚拟地址穿透图边界并由事件护栏防竞争</text>
+
+  <!-- Legend -->
+  <rect x="24" y="62" width="12" height="12" rx="3" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="40" y="72.5" font-size="11.5" fill="#1c2128">Pinned 主机 / Host-Read</text>
+  <rect x="240" y="62" width="12" height="12" rx="3" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="256" y="72.5" font-size="11.5" fill="#1c2128">Tier 1 主模型图</text>
+  <rect x="372" y="62" width="12" height="12" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="388" y="72.5" font-size="11.5" fill="#1c2128">Tier 2 采样 / Host-Write</text>
+  <rect x="574" y="62" width="12" height="12" rx="3" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="590" y="72.5" font-size="11.5" fill="#1c2128">Tier 3 DFlash / 共享池</text>
+  <line x1="766" y1="68" x2="788" y2="68" stroke="#b42318" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="794" y="72.5" font-size="11.5" fill="#911c13">事件护栏 Event Fence</text>
+
+  <line x1="24" y1="84" x2="936" y2="84" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- Left Panel: Pinned Host Memory -->
+  <rect x="24" y="94" width="250" height="440" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="38" y="114" font-size="11.5" font-weight="700" fill="#854b05">PINNED HOST MEMORY</text>
+  <text x="38" y="130" font-size="11" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>UVA / pinned_mem_register:True</text>
+
+  <!-- H0: seqlens_q_cpu -->
+  <rect x="38" y="144" width="222" height="72" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="149" y="164" font-size="13" font-weight="700" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>seqlens_q_cpu</text>
+  <text x="149" y="184" font-size="11.5" fill="#1c2128" text-anchor="middle">ZOS 变长预算主机回写</text>
+  <text x="149" y="203" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">读前同步 ready_evt</text>
+
+  <!-- H1: SoMaskBuffer -->
+  <rect x="38" y="232" width="222" height="90" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="149" y="253" font-size="13" font-weight="700" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>SoMaskBuffer</text>
+  <text x="149" y="272" font-size="11" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>bitmask &amp; row_mask</text>
+  <text x="149" y="291" font-size="11.5" fill="#59636e" text-anchor="middle">XGrammar 投机前瞻位掩码</text>
+  <text x="149" y="310" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">改写前调 wait_for_read()</text>
+
+  <!-- H2: TargetSamplingOutput -->
+  <rect x="38" y="338" width="222" height="90" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="149" y="359" font-size="13" font-weight="700" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>TargetSamplingOutput</text>
+  <text x="149" y="378" font-size="11.5" fill="#1c2128" text-anchor="middle">token / logprobs / top-k</text>
+  <text x="149" y="397" font-size="11.5" fill="#59636e" text-anchor="middle">accept_rates 与统计计数</text>
+  <text x="149" y="416" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">Post-Process 同步后读</text>
+
+  <!-- H3: DFlash.output_cpu -->
+  <rect x="38" y="444" width="222" height="76" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="149" y="464" font-size="13" font-weight="700" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>DFlash.output_cpu</text>
+  <text x="149" y="484" font-size="11.5" fill="#1c2128" text-anchor="middle">草稿 token 与置信度输出</text>
+  <text x="149" y="504" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">共享 sample_end_evt 护栏</text>
+
+  <!-- Middle Bus Header: MappedHostMemoryTensor -->
+  <text x="371" y="114" font-size="11.5" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>MappedHostMemoryTensor</text>
+  <text x="371" y="130" font-size="11" fill="#59636e" text-anchor="middle">零拷贝穿透图边界</text>
+
+  <!-- Right Panel: Shared graph_memory_pool + graph_stream -->
+  <rect x="468" y="94" width="468" height="440" rx="10" fill="#f6f8fa" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="482" y="114" font-size="11.5" font-weight="700" fill="#5638a3">SHARED graph_memory_pool + graph_stream（顺序回放）</text>
+  <text x="482" y="130" font-size="11" fill="#59636e">reversed(batch_sizes) 倒序捕获 · 峰值激活复用 · 兼容 ACL Graph</text>
+
+  <!-- Tier 1: Main Model Graph -->
+  <rect x="482" y="144" width="278" height="70" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="621" y="163" font-size="13" font-weight="700" fill="#1b4b8a" text-anchor="middle">Tier 1 · Main Model Graph</text>
+  <text x="621" y="182" font-size="11" fill="#1c2128" text-anchor="middle">CudaGraphRunner（全部 Worker）</text>
+  <text x="621" y="200" font-size="11" fill="#59636e" text-anchor="middle">ZOS 修正 + 40 层主干前向（跳过 H2D）</text>
+
+  <!-- Tier 1 -> Tier 2 sequential replay arrow -->
+  <path d="M621 214 V243" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <rect x="541" y="219" width="160" height="19" rx="9.5" fill="#ffffff" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="621" y="232" font-size="11" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>fixed hidden_states</text>
+
+  <!-- Tier 2: TargetSampling Graph -->
+  <rect x="482" y="246" width="278" height="150" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <rect x="492" y="254" width="258" height="28" rx="5" fill="#ffffff" stroke="#0f766e" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="621" y="272" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">图前：prepare_verification_input</text>
+
+  <text x="621" y="303" font-size="13" font-weight="700" fill="#0d5e58" text-anchor="middle">Tier 2 · TargetSampling Graph</text>
+  <text x="621" y="322" font-size="11" fill="#1c2128" text-anchor="middle">仅 Driver 捕获（同主模型分桶）</text>
+  <text x="621" y="341" font-size="11" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>output_norm → LM Head → bitmask</text>
+  <text x="621" y="359" font-size="11" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>fused_sample → get_accept_result</text>
+  <text x="621" y="378" font-size="11" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>top_info → finalize_sampling</text>
+
+  <!-- Tier 2 -> Tier 3 sequential replay arrow -->
+  <path d="M621 396 V421" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+
+  <!-- Tier 3: DFlash Draft Graph -->
+  <rect x="482" y="424" width="278" height="96" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="621" y="445" font-size="13" font-weight="700" fill="#5638a3" text-anchor="middle">Tier 3 · DFlash Draft Graph</text>
+  <text x="621" y="464" font-size="11" fill="#1c2128" text-anchor="middle">全 Worker 前向 · 采样仅 Driver</text>
+  <text x="621" y="483" font-size="11" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>cp_broadcast → 3L DFlash → conf</text>
+  <text x="621" y="503" font-size="11" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>fused_sample(mtp) → store_mtp_info</text>
+
+  <!-- Right Sub-Column: Persistent Device Fixed Buffers -->
+  <!-- Fixed Outer I/O Card -->
+  <rect x="784" y="144" width="140" height="84" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1.1"/>
+  <text x="854" y="164" font-size="12.5" font-weight="700" fill="#1c2128" text-anchor="middle">固定 I/O 视图</text>
+  <text x="854" y="182" font-size="11" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>_cut / narrow</text>
+  <text x="854" y="199" font-size="11" fill="#59636e" text-anchor="middle">按最大桶预分配</text>
+  <text x="854" y="216" font-size="11" fill="#59636e" text-anchor="middle">固定 data_ptr()</text>
+  <path d="M784 180 H763" fill="none" stroke="#59636e" stroke-width="1.2" stroke-dasharray="3 3" marker-end="url(#arr-gray)"/>
+
+  <!-- MTPInfoPool Card -->
+  <rect x="784" y="286" width="140" height="234" rx="7" fill="#ffffff" stroke="#6d4bc4" stroke-width="1.3"/>
+  <text x="854" y="304" font-size="11" font-weight="700" fill="#5638a3" text-anchor="middle">DEVICE POOL</text>
+  <text x="854" y="323" font-size="13" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>MTPInfoPool</text>
+  <text x="854" y="341" font-size="11" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>slot 0: padding</text>
+  <text x="854" y="357" font-size="11" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>1..max_num_seqs</text>
+
+  <line x1="798" y1="367" x2="910" y2="367" stroke="#dfe3e8" stroke-width="1"/>
+
+  <text x="854" y="384" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">← 下轮验证读取</text>
+  <text x="854" y="402" font-size="11" fill="#59636e" text-anchor="middle">read_rows 索引</text>
+
+  <line x1="798" y1="422" x2="910" y2="422" stroke="#dfe3e8" stroke-width="1"/>
+
+  <text x="854" y="452" font-size="11" font-weight="700" fill="#5638a3" text-anchor="middle">→ 本轮写入草稿</text>
+  <text x="854" y="471" font-size="11" fill="#59636e" text-anchor="middle">draft + logprobs</text>
+  <text x="854" y="490" font-size="11" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>store_mtp_info</text>
+  <text x="854" y="508" font-size="11" fill="#1c2128" text-anchor="middle">跨步固定显存槽</text>
+
+  <!-- MTPInfoPool <-> Tier 2 & Tier 3 connectors -->
+  <path d="M784 384 H763" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <path d="M760 472 H781" fill="none" stroke="#6d4bc4" stroke-width="1.5" marker-end="url(#arr-purple)"/>
+
+  <!-- Zero-Copy MappedHostMemoryTensor Bidirectional Paths & Hazard Fences (ZERO CROSSINGS!) -->
+  <!-- Row 0a: Tier 1 ZOS -> H0 write seqlens_q_cpu -->
+  <path d="M482 168 H263" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <rect x="296" y="158" width="150" height="20" rx="10" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="371" y="171.5" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">直写 seqlens_q_cpu</text>
+
+  <!-- Row 0b: Tier 1 ZOS -> H0 ready_evt fence -->
+  <path d="M482 198 H263" fill="none" stroke="#b42318" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr-red)"/>
+  <rect x="298" y="188" width="146" height="20" rx="10" fill="#ffffff" stroke="#b42318" stroke-width="1"/>
+  <text x="371" y="201.5" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">ready_evt 就绪护栏</text>
+
+  <!-- Row 1a: H1 -> Tier 2 Host-Read -->
+  <path d="M260 264 H479" fill="none" stroke="#a15c07" stroke-width="1.5" marker-end="url(#arr-amber)"/>
+  <rect x="292" y="254" width="158" height="20" rx="10" fill="#ffffff" stroke="#a15c07" stroke-width="1"/>
+  <text x="371" y="267.5" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">Host-Read 零拷贝直读</text>
+
+  <!-- Row 1b: Tier 2 -> H1 pending_read fence -->
+  <path d="M482 296 H263" fill="none" stroke="#b42318" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr-red)"/>
+  <rect x="294" y="286" width="154" height="20" rx="10" fill="#ffffff" stroke="#b42318" stroke-width="1"/>
+  <text x="371" y="299.5" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">pending_read 防覆写</text>
+
+  <!-- Row 2: Tier 2 -> H2 finalize_sampling Host-Write -->
+  <path d="M482 364 H263" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <rect x="284" y="354" width="174" height="20" rx="10" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="371" y="367.5" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">finalize_sampling 直写</text>
+
+  <!-- Row 2b / 3a: Tier 3 -> H2 & H3 shared sample_end_evt fence (forked cleanly, zero crossings) -->
+  <path d="M482 442 H462 V408 H263" fill="none" stroke="#b42318" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr-red)"/>
+  <path d="M462 442 V460 H263" fill="none" stroke="#b42318" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr-red)"/>
+  <rect x="280" y="398" width="176" height="20" rx="10" fill="#ffffff" stroke="#b42318" stroke-width="1"/>
+  <text x="368" y="411.5" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">sample_end_evt 防竞争</text>
+
+  <!-- Row 3b: Tier 3 -> H3 store_mtp_info Host-Write -->
+  <path d="M482 496 H263" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <rect x="286" y="486" width="170" height="20" rx="10" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="371" y="499.5" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">store_mtp_info 直写</text>
+
+  <!-- Bottom Engineering Invariants Panel -->
+  <rect x="24" y="546" width="912" height="60" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+
+  <rect x="36" y="554" width="274" height="44" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="173" y="572" font-size="11.5" font-weight="700" fill="#1b4b8a" text-anchor="middle">倒序分桶捕获 · 显存池零冗余</text>
+  <text x="173" y="589" font-size="11" fill="#59636e" text-anchor="middle">大桶沉淀峰值，小桶与采样/DFlash 复用</text>
+
+  <rect x="322" y="554" width="274" height="44" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="459" y="572" font-size="11.5" font-weight="700" fill="#854b05" text-anchor="middle">跨硬件 UVA / Ascend ACL 统一</text>
+  <text x="459" y="589" font-size="11" fill="#59636e" text-anchor="middle">PlatformNPU 注入配置，复用三层图与零拷贝</text>
+
+  <rect x="608" y="554" width="316" height="44" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="766" y="572" font-size="11.5" font-weight="700" fill="#911c13" text-anchor="middle">三道事件护栏杜绝跨步读写竞争</text>
+  <text x="766" y="589" font-size="11" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>pending_read · sample_end_evt · ready_evt</text>
+</svg>

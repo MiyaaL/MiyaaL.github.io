@@ -1,0 +1,181 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="656" viewBox="0 0 960 656" role="img" aria-labelledby="title desc" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="title">Mega-MoE 零拷贝流水与全设备在线 EPLB 换权闭环</title>
+  <desc id="desc">展示 DeepInfer 在 Scale-Up 域内由 mega_mhc 与 bf16_mega_gate 原地写入 SymmBuffer、经单核 fp8_fp4_mega_moe 执行并由 CUDA Graph 内 update_eplb_step 更新环形统计，随后由分布式 GPU TileLang 求解器（eplb_replicate 与 eplb_batch_greedy）计算新布局，按拓扑通过 CUDA NVLink symm_mem、Ascend 950DT 多链路 UDMA 或跨机分桶 P2P 完成单层镜像原地换权，最后对三张映射表原地 .copy_() 保持 CUDA Graph 设备指针有效的完整闭环。</desc>
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#a15c07"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <!-- White canvas -->
+  <rect width="960" height="656" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="27" font-size="15" font-weight="700" fill="#1c2128">Mega-MoE 零拷贝流水与全设备在线 EPLB 换权闭环</text>
+  <text x="24" y="46" font-size="12" fill="#59636e">Scale-Up 域内 SymmBuffer 原地融合 · 图内环形统计 · 分布式 TileLang 求解 · 单层镜像三后端原地换权</text>
+
+  <!-- Legend -->
+  <rect x="24" y="56" width="10" height="10" rx="2" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="40" y="65" font-size="11.5" fill="#59636e">Mega-MoE / CUDA NVLink</text>
+  <rect x="222" y="56" width="10" height="10" rx="2" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="238" y="65" font-size="11.5" fill="#59636e">SymmBuffer / EPLB 状态</text>
+  <rect x="416" y="56" width="10" height="10" rx="2" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="432" y="65" font-size="11.5" fill="#59636e">TileLang 分布式求解</text>
+  <rect x="582" y="56" width="10" height="10" rx="2" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="598" y="65" font-size="11.5" fill="#59636e">Ascend 950DT UDMA</text>
+  <rect x="744" y="56" width="10" height="10" rx="2" fill="#fceeed" stroke="#b42318" stroke-width="1.2"/>
+  <text x="760" y="65" font-size="11.5" fill="#59636e">跨机 P2P 回退</text>
+
+  <line x1="24" y1="74" x2="936" y2="74" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- ================= BAND 1: In-Graph Hot Path ================= -->
+  <rect x="44" y="84" width="896" height="162" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="60" y="104" font-size="11.5" font-weight="700" fill="#1b4b8a" letter-spacing="0.03em">1 · 每步热路径（CUDA GRAPH 内零主机同步执行，零拷贝直写对称显存）</text>
+
+  <!-- Col 1: mega_mhc + bf16_mega_gate -->
+  <rect x="60" y="114" width="190" height="54" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="74" y="133" font-size="13" font-weight="700" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>mega_mhc</text>
+  <text x="74" y="152" font-size="11.5" fill="#1c2128">HC + RMSNorm + MXFP8</text>
+
+  <rect x="60" y="178" width="190" height="54" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="74" y="197" font-size="13" font-weight="700" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>bf16_mega_gate</text>
+  <text x="74" y="216" font-size="11.5" fill="#1c2128">双偏置路由 + 查 EPLB 表</text>
+
+  <!-- Arrows Col 1 -> Col 2 -->
+  <path d="M250 141 H263" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <path d="M250 205 H263" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <!-- Col 2: SymmBuffer -->
+  <rect x="264" y="114" width="222" height="118" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="278" y="134" font-size="13" font-weight="700" fill="#854b05" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>deep_gemm.SymmBuffer</text>
+  <text x="278" y="153" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>x, x_sf, shared_l1_acts_sf</text>
+  <text x="278" y="170" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>topk_idx, topk_weights</text>
+  <line x1="278" y1="181" x2="472" y2="181" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="278" y="198" font-size="11.5" fill="#59636e">主模型 40 层复用对称显存</text>
+  <text x="278" y="216" font-size="11.5" fill="#59636e">DFlash 共享 base 视图</text>
+
+  <!-- Arrow Col 2 -> Col 3 -->
+  <path d="M486 173 H499" fill="none" stroke="#a15c07" stroke-width="1.5" marker-end="url(#arr-amber)"/>
+
+  <!-- Col 3: fp8_fp4_mega_moe -->
+  <rect x="500" y="114" width="218" height="118" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="514" y="134" font-size="13" font-weight="700" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>fp8_fp4_mega_moe</text>
+  <text x="514" y="154" font-size="11.5" fill="#1c2128">单核融合 Dispatch/Combine</text>
+  <text x="514" y="172" font-size="11.5" fill="#1c2128">L1/SwiGLU/L2 + Shared</text>
+  <line x1="514" y1="184" x2="704" y2="184" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="514" y="201" font-size="11.5" fill="#59636e">data_ptr() 断言零拷贝输入</text>
+  <text x="514" y="218" font-size="11.5" fill="#59636e">核内累加 expert_count</text>
+
+  <!-- Arrow Col 3 -> Col 4 -->
+  <path d="M718 173 H731" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <!-- Col 4: update_eplb_step -->
+  <rect x="732" y="114" width="192" height="118" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="746" y="134" font-size="13" font-weight="700" fill="#854b05" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>update_eplb_step</text>
+  <text x="746" y="154" font-size="11.5" fill="#1c2128">单 CTA 进 CUDA Graph</text>
+  <text x="746" y="172" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>_expert_count_window</text>
+  <line x1="746" y1="184" x2="910" y2="184" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="746" y="201" font-size="11.5" fill="#59636e">warp 归约 + 原地清零计数</text>
+  <text x="746" y="218" font-size="11.5" fill="#59636e">环形推进索引，零主机同步</text>
+
+  <!-- Connector Band 1 -> Band 2 (Z-channel with centered pill) -->
+  <path d="M828 232 V264 H195 V281" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+  <rect x="282" y="253" width="448" height="22" rx="11" fill="#ffffff" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="506" y="268" font-size="11.5" font-weight="600" fill="#5638a3" text-anchor="middle">满重排周期触发（首次 interval/4；Prefill 1k / Decode 10k 步）</text>
+
+  <!-- ================= BAND 2: Distributed GPU TileLang Solver ================= -->
+  <rect x="44" y="282" width="896" height="126" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="60" y="302" font-size="11.5" font-weight="700" fill="#5638a3" letter-spacing="0.03em">2 · 分布式 GPU TILELANG 求解器（历史窗口常驻设备端，永不回传 CPU）</text>
+
+  <!-- Solver Step 1 -->
+  <rect x="60" y="312" width="270" height="84" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="74" y="332" font-size="13" font-weight="700" fill="#5638a3">按层分摊归约</text>
+  <text x="74" y="351" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>owner = layer % ep_size</text>
+  <text x="74" y="369" font-size="11.5" fill="#59636e">复用单层 [H, E] scratch 缓冲</text>
+  <text x="74" y="386" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>scatter_add_ + dist.reduce</text>
+
+  <path d="M330 354 H356" fill="none" stroke="#6d4bc4" stroke-width="1.5" marker-end="url(#arr-purple)"/>
+
+  <!-- Solver Step 2 -->
+  <rect x="357" y="312" width="270" height="84" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="371" y="332" font-size="13" font-weight="700" fill="#5638a3" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>eplb_replicate</text>
+  <text x="371" y="351" font-size="11.5" fill="#1c2128">热点贪心增配 P - E 个冗余副本</text>
+  <text x="371" y="369" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>gain = m1 - max(m2, c/(n+1))</text>
+  <text x="371" y="386" font-size="11.5" fill="#59636e">gain_tl / apply_tl（128 chunks）</text>
+
+  <path d="M627 354 H653" fill="none" stroke="#6d4bc4" stroke-width="1.5" marker-end="url(#arr-purple)"/>
+
+  <!-- Solver Step 3 -->
+  <rect x="654" y="312" width="270" height="84" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="668" y="332" font-size="13" font-weight="700" fill="#5638a3" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>eplb_batch_greedy</text>
+  <text x="668" y="351" font-size="11.5" fill="#1c2128">逐 step 最小化最慢 rank 峰值</text>
+  <text x="668" y="369" font-size="11.5" fill="#59636e">score_tl + place_tl（PDL 流水）</text>
+  <text x="668" y="386" font-size="11.5" fill="#59636e">单次 all_gather_into_tensor</text>
+
+  <!-- Connector Band 2 -> Band 3 -->
+  <path d="M789 396 V418 H492 V427" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- ================= BAND 3: Single-Layer Mirror In-Place Shuffle ================= -->
+  <rect x="44" y="428" width="896" height="214" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="60" y="448" font-size="11.5" font-weight="700" fill="#0d5e58" letter-spacing="0.03em">3 · 单层镜像原地换权（按互联域自动分发三后端）与路由表原地切换</text>
+
+  <!-- _IntranodePlan shared header bar -->
+  <rect x="60" y="456" width="864" height="28" rx="6" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="492" y="474" font-size="11.5" fill="#1c2128" text-anchor="middle"><tspan font-weight="700" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>_IntranodePlan.prepare</tspan>（单层镜像逐层复用）：<tspan font-weight="600" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>intra_copies</tspan> 本地拷贝 · <tspan font-weight="600" fill="#0d5e58" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>routes</tspan> 代表远端拉取 · <tspan font-weight="600" fill="#5638a3" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>local_fills</tspan> 拉回后本地复制</text>
+
+  <!-- Fan-out arrows to 3 transport cards -->
+  <path d="M184 484 V497" fill="none" stroke="#245da6" stroke-width="1.4" marker-end="url(#arr-blue)"/>
+  <path d="M500 484 V497" fill="none" stroke="#0f766e" stroke-width="1.4" marker-end="url(#arr-teal)"/>
+  <path d="M808 484 V497" fill="none" stroke="#b42318" stroke-width="1.4" marker-end="url(#arr-red)"/>
+
+  <!-- Backend 1: CUDA NVLink -->
+  <rect x="60" y="498" width="248" height="78" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="74" y="517" font-size="13" font-weight="700" fill="#1b4b8a">CUDA 域内：IpcShuffleOps</text>
+  <text x="74" y="535" font-size="11.5" fill="#1c2128">symm_mem NVLink 对称镜像</text>
+  <text x="74" y="552" font-size="11.5" fill="#59636e">本卡入镜像 + dist.barrier 同步</text>
+  <text x="74" y="568" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>weight[dst].copy_(peer[src])</text>
+
+  <!-- Backend 2: Ascend 950DT UDMA -->
+  <rect x="324" y="498" width="352" height="78" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="338" y="517" font-size="13" font-weight="700" fill="#0d5e58">Ascend 950DT：NpuUdmaShuffleOps</text>
+  <text x="338" y="535" font-size="11.5" fill="#1c2128">aclshmem：4 MESH QP(≤8卡) / 1 CLOS QP(&gt;8卡)</text>
+  <text x="338" y="552" font-size="11.5" fill="#59636e">_remote_stream 异步 GET 与 intra_copies 并行</text>
+  <text x="338" y="568" font-size="11.5" fill="#59636e">wait() 保活描述符表 → local_fills + barrier</text>
+
+  <!-- Backend 3: Inter-node P2P -->
+  <rect x="692" y="498" width="232" height="78" rx="7" fill="#fceeed" stroke="#b42318" stroke-width="1.2"/>
+  <text x="706" y="517" font-size="13" font-weight="700" fill="#911c13">跨机回退：分桶 P2P 换权</text>
+  <text x="706" y="535" font-size="11.5" fill="#1c2128">跨出 Scale-Up 域自动启用</text>
+  <text x="706" y="552" font-size="11.5" fill="#59636e">单层 recv_buffers 逐层复用</text>
+  <text x="706" y="568" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>分桶 batch_isend_irecv</text>
+
+  <!-- Collector bus into bottom convergence card -->
+  <path d="M184 576 V585 H808 V576" fill="none" stroke="#59636e" stroke-width="1.4"/>
+  <path d="M500 576 V585" fill="none" stroke="#59636e" stroke-width="1.4"/>
+  <path d="M571 585 V593" fill="none" stroke="#a15c07" stroke-width="1.5" marker-end="url(#arr-amber)"/>
+
+  <!-- Convergence card: In-place .copy_() -->
+  <rect x="218" y="594" width="706" height="40" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="571" y="611" font-size="13" font-weight="700" fill="#854b05" text-anchor="middle">三张路由映射表原地 .copy_() — 保持 CUDA Graph 设备指针有效，零图重建</text>
+  <text x="571" y="627" font-size="11.5" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>physical_to_logical_map, logical_to_physical_map, logical_count</text>
+
+  <!-- Closed feedback loop back to bf16_mega_gate -->
+  <path d="M218 614 H22 V205 H59" fill="none" stroke="#a15c07" stroke-width="1.6" marker-end="url(#arr-amber)"/>
+  <rect x="64" y="603" width="136" height="22" rx="11" fill="#ffffff" stroke="#a15c07" stroke-width="1"/>
+  <text x="132" y="618" font-size="11.5" font-weight="600" fill="#854b05" text-anchor="middle">下步路由即时生效</text>
+</svg>

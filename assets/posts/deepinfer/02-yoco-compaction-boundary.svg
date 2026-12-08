@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" role="img" aria-labelledby="title desc" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="title">YOCO L20 Compact 边界与全量 KV / 紧凑后缀解耦路径</title>
+  <desc id="desc">DeepSeek-V4.1-Flash 在 YOCO 边界层 L20 的 compact 模式数据流：L0-L19 Encoder 输出全量序列后，DeepseekModel 切换元数据并重分配 dflash_input；左路对全量 full_inputs 计算 consumer_full_hidden 并写入完整 L20 ca_cache 与 ica_cache；右路将 hidden_states、HCLazyPostData、topk_indices 与 block_candidate_idxs 裁减至 KEEP_TOKENS=140，附全截断占位零写保护与 CP&gt;1 re-zigzag 重排，最终汇入 L20-L39 Decoder 与 L37-L39 DFlash 输出。</desc>
+
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#a15c07"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="960" height="640" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="28" font-size="15" font-weight="700" fill="#1c2128">YOCO L20 Compact 边界：全量 KV 与紧凑后缀解耦路径</text>
+  <text x="24" y="48" font-size="12" fill="#59636e">DEEPINFER_YOCO_PREFILL_TRUNCATION_MODE=compact · KEEP_TOKENS=140 (K ≥ W 128 + B 6) · DeepSeek-V4.1-Flash</text>
+
+  <!-- Legend Pills -->
+  <rect x="526" y="13" width="68" height="20" rx="10" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="560" y="27" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">主路径</text>
+
+  <rect x="602" y="13" width="82" height="20" rx="10" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="643" y="27" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">全量 KV</text>
+
+  <rect x="692" y="13" width="88" height="20" rx="10" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="736" y="27" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle">Compact</text>
+
+  <rect x="788" y="13" width="78" height="20" rx="10" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="827" y="27" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">边界/CP</text>
+
+  <rect x="874" y="13" width="64" height="20" rx="10" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="906" y="27" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">截断区</text>
+
+  <line x1="20" y1="58" x2="940" y2="58" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- Band 1: Encoder Full Sequence & Bounded Replay Slice -->
+  <rect x="20" y="66" width="920" height="90" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="84" font-size="11.5" font-weight="700" fill="#59636e" letter-spacing="0.04em">1 · L0–L19 ENCODER 全序列输入与 BOUNDED REPLAY 截断窗</text>
+
+  <!-- Band 1 Left: Encoder Card -->
+  <rect x="34" y="92" width="336" height="54" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="48" y="113" font-size="13" font-weight="700" fill="#1b4b8a">L0–L19 Encoder (全量 total_q 行)</text>
+  <text x="48" y="133" font-size="11.5" fill="#1c2128">L0–L1 纯 SWA · L2–L19 C2 (KV: L2, L8, L14)</text>
+
+  <!-- Arrow Encoder -> Slice Bar -->
+  <path d="M370 119 H393" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <!-- Band 1 Right: Sequence Compaction Visualizer -->
+  <rect x="396" y="92" width="530" height="54" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="410" y="109" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>clip_prefix = clamp(data_len - K - q_start, 0, q_len - 1)</text>
+
+  <rect x="410" y="116" width="258" height="23" rx="4" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="539" y="131" font-size="11.5" font-weight="600" fill="#911c13" text-anchor="middle">截断前缀 [0, N-K): 仅写 L20 KV</text>
+
+  <line x1="671" y1="115" x2="671" y2="140" stroke="#a15c07" stroke-width="1.5" stroke-dasharray="3 2"/>
+
+  <rect x="674" y="116" width="238" height="23" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="793" y="131" font-size="11.5" font-weight="600" fill="#5638a3" text-anchor="middle">保留后缀 ≤ 140 tok (Decoder)</text>
+
+  <!-- Band 2: L20 Compaction Boundary -->
+  <rect x="20" y="182" width="920" height="302" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="200" font-size="11.5" font-weight="700" fill="#854b05" letter-spacing="0.04em">2 · L20 COMPACT 边界 (yoco_boundary_layer_idx = 20)</text>
+
+  <!-- Inter-band 1 -> 2 Connector (clear of Band 2 kicker) -->
+  <path d="M480 156 V206" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <rect x="374" y="159" width="212" height="20" rx="10" fill="#ffffff" stroke="#245da6" stroke-width="1"/>
+  <text x="480" y="173" font-size="11.5" font-weight="600" fill="#1b4b8a" text-anchor="middle">full_inputs (total_q 行)</text>
+
+  <!-- Band 2 Top Control Bar: DeepseekModel metadata switch -->
+  <rect x="34" y="208" width="892" height="54" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <line x1="376" y1="216" x2="376" y2="254" stroke="#a15c07" stroke-width="1" stroke-dasharray="3 3"/>
+  <line x1="668" y1="216" x2="668" y2="254" stroke="#a15c07" stroke-width="1" stroke-dasharray="3 3"/>
+
+  <text x="48" y="229" font-size="13" font-weight="700" fill="#854b05">DeepseekModel: 存全量元数据</text>
+  <text x="48" y="248" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>consumer_full_metadata -&gt; CrossLayerRuntime</text>
+
+  <text x="390" y="229" font-size="13" font-weight="700" fill="#854b05">切换 Consumer 紧凑视图</text>
+  <text x="390" y="248" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>input_metadata = get_consumer_view()</text>
+
+  <text x="682" y="229" font-size="13" font-weight="700" fill="#854b05">重分配 DFlash 缓冲</text>
+  <text x="682" y="248" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>dflash_input (compact, L37–L39)</text>
+
+  <!-- Fork arrows from Control Bar to Path A and Path B -->
+  <path d="M251 262 V280" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+  <path d="M709 262 V280" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <!-- Path A (Left Column): Full-Sequence KV Path -->
+  <rect x="34" y="282" width="434" height="68" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="48" y="303" font-size="13" font-weight="700" fill="#1b4b8a">Path A · 全量隐状态提取 (L20 DecoderLayer)</text>
+  <text x="48" y="322" font-size="11.5" fill="#1c2128">保留未裁减 full_inputs (total_q 行) 过 attn_norm_forward</text>
+  <text x="48" y="340" font-size="11.5" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>-&gt; consumer_full_hidden (全序列完整表征)</text>
+
+  <path d="M251 350 V366" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+
+  <rect x="34" y="368" width="434" height="104" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="48" y="389" font-size="13" font-weight="700" fill="#0d5e58">V4Attention._store_yoco_full_kv() · 全量写 KV</text>
+  <text x="48" y="409" font-size="11.5" fill="#1c2128">• 结合 consumer_full_metadata 走 shared_hidden_kv_proj</text>
+  <text x="48" y="427" font-size="11.5" font-weight="600" fill="#0d5e58">• 写全序列 C1: ca_cache (288 B) &amp; ica_cache (68 B)</text>
+  <text x="48" y="445" font-size="11.5" fill="#1c2128">• L20–L39 共 20 层共享此唯一 C1 缓存 (不跨 YOCO 边界)</text>
+  <text x="48" y="462" font-size="11.5" fill="#59636e">前缀虽被 Decoder 裁除, 其 KV 仍完整写入 L20 缓存</text>
+
+  <!-- Path B (Right Column): Suffix Compaction + CP>1 Re-Zigzag -->
+  <rect x="492" y="282" width="434" height="100" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="506" y="303" font-size="13" font-weight="700" fill="#5638a3">Path B · compact_yoco_boundary() (≤ 140 行)</text>
+  <text x="506" y="322" font-size="11.5" fill="#1c2128">• 裁减 hidden_states, topk_indices, block_candidate_idxs</text>
+  <text x="506" y="340" font-size="11.5" fill="#1c2128">• HCLazyPostData: gather_hc_lazy 收缩 4 流延迟残差</text>
+  <text x="506" y="358" font-size="11.5" font-weight="600" fill="#911c13">• 全截断 chunk 占位保护: 留 1 tok 且 store_swa = -1</text>
+  <text x="506" y="374" font-size="11.5" fill="#59636e">清空旧候选调度缓存, 防空序列崩 varlen 且零污染 SWA</text>
+
+  <path d="M709 382 V396" fill="none" stroke="#a15c07" stroke-width="1.5" stroke-dasharray="4 2" marker-end="url(#arr-amber)"/>
+
+  <rect x="492" y="398" width="434" height="74" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <text x="506" y="418" font-size="13" font-weight="700" fill="#854b05">CP &gt; 1 条件分支: 先 compact 再 Re-Zigzag 重排</text>
+  <text x="506" y="438" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>prepare_cp_mirror + yoco_cp_boundary_fused</text>
+  <text x="506" y="457" font-size="11.5" fill="#1c2128">单 rank 命中 -&gt; cp.broadcast | 跨 rank -&gt; cp.all_gather</text>
+
+  <!-- Band 3: Consumer Decoder & Output -->
+  <rect x="20" y="518" width="920" height="110" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="536" font-size="11.5" font-weight="700" fill="#5638a3" letter-spacing="0.04em">3 · DECODER &amp; OUTPUT</text>
+
+  <!-- Inter-band 2 -> 3 Connectors (clear of Band 3 kicker) -->
+  <path d="M251 472 V542" fill="none" stroke="#0f766e" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arr-teal)"/>
+  <rect x="148" y="491" width="206" height="20" rx="10" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="251" y="505" font-size="11.5" font-weight="600" fill="#0d5e58" text-anchor="middle">只读 L20 缓存 (跳过 KV 写)</text>
+
+  <path d="M709 472 V501 H508 V542" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+  <rect x="514" y="491" width="194" height="20" rx="10" fill="#ffffff" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="611" y="505" font-size="11.5" font-weight="600" fill="#5638a3" text-anchor="middle">compact 输入 (≤ 140 行)</text>
+
+  <!-- Band 3 Left: YOCO Decoder Main Path -->
+  <rect x="34" y="544" width="550" height="72" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="48" y="565" font-size="13" font-weight="700" fill="#5638a3">L20–L39 YOCO Decoder 主路径 (每请求 ≤ 140 行)</text>
+  <text x="48" y="585" font-size="11.5" fill="#1c2128">• 检测到 consumer_full_metadata 非空 -&gt; 跳过 KV 存储, 仅读 L20 C1 缓存</text>
+  <text x="48" y="603" font-size="11.5" fill="#1c2128">• L20 产出 2048 候选块 -&gt; L24/28/32/36 64× 剪枝 -&gt; FlashMLA + MoE</text>
+
+  <!-- Arrow Decoder -> Output -->
+  <path d="M584 580 H609" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <!-- Band 3 Right: DFlash & Output -->
+  <rect x="612" y="544" width="314" height="72" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="626" y="565" font-size="13" font-weight="700" fill="#1b4b8a">L37–L39 DFlash &amp; 采样输出</text>
+  <text x="626" y="585" font-size="11.5" fill="#1c2128">• 写 compact dflash_input (L20 已重分配)</text>
+  <text x="626" y="603" font-size="11.5" fill="#1c2128">• Output Norm -&gt; Sampling (逐位等价 mask)</text>
+</svg>

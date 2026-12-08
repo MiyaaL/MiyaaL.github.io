@@ -4,7 +4,7 @@ date: 2026-12-08 12:01:00 +0800
 description: "基于 DeepSeek-V4.1-Flash 与 DeepInfer (68f0edb)，剖析 C1/C2 压缩、FP4 Indexer 候选块级联、FlashMLA 融合投影、YOCO Bounded Replay 与双层缓存物理布局。"
 tags: [LLM, Inference, DeepInfer]
 math: true
-mermaid: true
+mermaid: false
 ---
 
 在[上一篇](/blog/2026/12/08/deepinfer-01-overview-codesign/)中，我们从系统全局梳理了 DeepSeek-V4.1-Flash 与 `deepseek-ai/deepinfer`（本文基线为 `main` 分支 commit `68f0edb`）的软硬协同框架。本文聚焦推理引擎中最直接决定 1M 上下文可行性的核心子系统：**注意力计算路径与双层缓存架构**。
@@ -160,24 +160,7 @@ $$
 
 `compact` 模式在 `L20`（`yoco_boundary_layer_idx = 20`）的协作横跨 `deepseek.py`、`decoder_layer.py`、`v4_modules/yoco.py`、`input_metadata/yoco.py` 与 `attn.py`：
 
-```mermaid
-flowchart TD
-    E["L0–L19 Encoder (全量 total_q 行，含 C2 压缩)"] --> B["L20 入口：DeepseekModel 切换 metadata"]
-    B --> M1["consumer_full_metadata 存入 CrossLayerRuntime"]
-    B --> M2["input_metadata 切为 get_consumer_view() (compact 行数)"]
-    B --> D0["dflash_input 同步重分配为 compact 行数 (目标层 L37–L39)"]
-    E --> C["DeepseekDecoderLayer(L20)：compact_yoco_boundary()"]
-    C --> F1["保留 full_inputs 执行 attn_norm -> consumer_full_hidden"]
-    C --> C1["裁减 hidden_states / HCLazyPostData / topk_indices / block_candidate_idxs"]
-    F1 --> KV["V4Attention._store_yoco_full_kv()"]
-    M1 --> KV
-    KV --> W1["全量投影 shared_hidden_kv_proj -> 写 L20 ca_cache 与 ica_cache"]
-    C1 --> Q1["L20–L39 Decoder 主路径 (每请求仅 <= 140 行)"]
-    M2 --> Q1
-    W1 -. "后续仅读缓存，跳过 KV 写入" .-> Q1
-    Q1 --> OUT["L37–L39 写入 compact dflash_input -> Output Norm & Sampling"]
-    D0 --> OUT
-```
+![YOCO L20 compact 边界数据流：全量写入 L20 ca_cache 与 ica_cache、同步裁减后缀至 KEEP_TOKENS=140 以及 CP 大于 1 重排路径](/assets/posts/deepinfer/02-yoco-compaction-boundary.svg)
 
 具体有四处精巧的边界处理：
 
@@ -199,29 +182,7 @@ flowchart TD
 
 `deepinfer/worker/cache_engine.py` 将设备端 KV 显存彻底拆分为两个生命周期、分配策略和落盘路径都完全独立的连续字节池：
 
-```mermaid
-flowchart LR
-    subgraph PoolA["Pool A: Paged gpu_blocks (128 tok/block, 114,048 B/block)"]
-        direction TB
-        B0["Block 0: Dummy 保留页 (CUDA Graph padding)"]
-        B1["Block k: L2(C2) ica 4352B + ca 18432B = 22784B"]
-        B2["L8(C2) 22784B、L14(C2) 22784B"]
-        B3["L20(C1) ica 8704B + ca 36864B = 45568B"]
-        B4["Pad 128B -> lcm(128, 288)=1152B 对齐"]
-    end
-
-    subgraph PoolB["Pool B: Fixed-Slot gpu_states (每序列 1 个 StateBlock)"]
-        direction TB
-        S0["Stored Region: L0–L19 Encoder SWA (20层, 每层32B对齐)"]
-        S1["Dropped Region: L20–L39 Consumer SWA (+3 DFlash SWA)"]
-        S2["Dropped Region: L2/L8/L14 C2 ca_state (FP32 环形缓冲)"]
-        S3["总槽位按 lcm(32, 528)=1056B 对齐"]
-    end
-
-    PoolA -->|"异步写回 / 3FS 10+2 EC (72h–7d TTL)"| FS["专用 3FS SSD 集群"]
-    S0 -->|"按 128 粒度重排落内存 (state_size_to_disk ≈ 1.415 MB)"| DRAM["本机 Host DRAM + 400G VLAN 拉取"]
-    PoolB -->|"TO_CE=True: 完整重排 + 直拷 C2 state"| CE["Decode 实例 (CE)"]
-```
+![DeepInfer 双层缓存物理内存布局：Paged gpu_blocks 与 Fixed-Slot StateBlock 分区、128-token KVStore 落盘契约及昇腾 1 GiB 大页分配](/assets/posts/deepinfer/02-dual-cache-layout.svg)
 
 两个池的关键工程细节如下：
 
