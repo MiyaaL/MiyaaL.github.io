@@ -289,15 +289,11 @@
   background: #fff;
 }
 
-/* Lecture slides are white; on the dark theme they are dimmed so they sit in the
-   page instead of glaring, and return to full brightness on hover or focus. */
+/* Lecture slides and figures are white; on the dark theme they stay dimmed inline
+   so they sit in the page instead of glaring, and open at full brightness in the
+   lightbox. */
 :root[data-theme="dark"] .post-content img {
   filter: brightness(0.9);
-  transition: filter 160ms ease;
-}
-
-:root[data-theme="dark"] .post-content img:hover {
-  filter: none;
 }
 
 .post-content hr {
