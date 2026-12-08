@@ -1,0 +1,218 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="660" viewBox="0 0 960 660" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">Shifted mHC 融合内核与 Engram 主机内存 RDMA 异步预取流水线</title>
+  <desc id="d">上下两部分联合展示 DeepSeek-V4.1-Flash 的两项核心工程融合：上半部分展示 Shifted mHC 四路残差主干经 HCLazyPostData 交接给 deep_gemm.mega_mhc 单核融合（延迟回写、20 轮 Sinkhorn、Shifted 汇聚 RMSNorm、动态 MXFP8 量化）并零拷贝直达 Mega-MoE SymmBuffer，同时标出 L0 Attn 与 L1/L14 Attn 两种分步回退特例；下半部分展示 DeepseekModel.forward 入口发射 Engram 主机内存单边 RDMA 后台预取的时间线重叠（L1 掩盖于 L0，L14 掩盖于 L0-L13）以及在 hc_post_intervention 处完成 embed_hook、FP8 fused_kv_projection 与 engram_gate_fwd 原地注入四路主干。</desc>
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#a15c07"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <rect width="960" height="660" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="28" font-size="15" font-weight="700" fill="#1c2128">Shifted mHC 融合内核与 Engram 主机内存 RDMA 异步预取</text>
+  <text x="24" y="48" font-size="12" fill="#59636e">四路残差主干经 mega_mhc 零拷贝直达 SymmBuffer · L1/L14 主机内存 RDMA 藏于前序计算</text>
+
+  <!-- Legend Row 1 -->
+  <rect x="564" y="11" width="132" height="21" rx="10.5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="630" y="25" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle">mHC / mega_mhc</text>
+  <rect x="704" y="11" width="132" height="21" rx="10.5" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="770" y="25" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">SymmBuffer / SF</text>
+  <rect x="844" y="11" width="92" height="21" rx="10.5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="890" y="25" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">GPU 计算</text>
+
+  <!-- Legend Row 2 -->
+  <rect x="622" y="36" width="154" height="21" rx="10.5" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="699" y="50" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">Engram RDMA 预取</text>
+  <rect x="784" y="36" width="152" height="21" rx="10.5" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="860" y="50" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">干预 / 回退边界</text>
+
+  <line x1="20" y1="66" x2="940" y2="66" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- Panel 1: Shifted mHC + mega_mhc -> SymmBuffer -->
+  <rect x="20" y="74" width="920" height="282" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="93" font-size="11.5" font-weight="700" fill="#5638a3" letter-spacing=".03em">1 · SHIFTED mHC 四路主干与 deep_gemm.mega_mhc 零拷贝直达 SymmBuffer (§3)</text>
+  <text x="924" y="93" font-size="11.5" fill="#59636e" text-anchor="end">hc_shifted = True · 省去 HCHead (self.hc_head = None)</text>
+
+  <!-- P1 Left Card: HCLazyPostData -->
+  <rect x="36" y="103" width="212" height="162" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="50" y="124" font-size="13" font-weight="700" fill="#5638a3">子层 t−1 延迟交接</text>
+  <text x="50" y="143" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>HCLazyPostData</text>
+  <text x="50" y="162" font-size="11.5" fill="#1c2128">• residual [n, 4, 5120]</text>
+  <text x="50" y="179" font-size="11.5" fill="#59636e">  BF16 (40 KiB/token)</text>
+  <text x="50" y="197" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>• post_layer_mix (4×1)</text>
+  <text x="50" y="214" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>• comb_res_mix (4×4)</text>
+  <text x="50" y="232" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>• pre_layer_mix</text>
+  <text x="50" y="249" font-size="11.5" fill="#5638a3">  (Shifted 偏移给子层 t)</text>
+
+  <path d="M248 184 H273" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <!-- P1 Center Card: deep_gemm.mega_mhc -->
+  <rect x="274" y="103" width="396" height="162" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.6"/>
+  <text x="288" y="124" font-size="13" font-weight="700" fill="#5638a3">deep_gemm.mega_mhc · 片上 SMEM 单核融合</text>
+
+  <!-- Sub-step 1 -->
+  <rect x="288" y="134" width="180" height="58" rx="6" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="302" y="152" font-size="11.5" font-weight="700" fill="#1c2128">① 延迟回写 4 路主干</text>
+  <text x="302" y="169" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>M_res·X + w_post⊗y</text>
+  <text x="302" y="185" font-size="11.5" fill="#59636e">零中间 HBM 读写往返</text>
+
+  <!-- Sub-step 2 -->
+  <rect x="478" y="134" width="180" height="58" rx="6" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="492" y="152" font-size="11.5" font-weight="700" fill="#1c2128">② 20 步 Sinkhorn</text>
+  <text x="492" y="169" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>fn[24,20480] 双随机</text>
+  <text x="492" y="185" font-size="11.5" fill="#59636e">打包新 HCLazyPostData</text>
+
+  <!-- Sub-step 3 -->
+  <rect x="288" y="199" width="180" height="58" rx="6" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="302" y="217" font-size="11.5" font-weight="700" fill="#1c2128">③ Shifted 汇聚+Norm</text>
+  <text x="302" y="234" font-size="11.5" fill="#59636e">用上层 prev_pre_mix</text>
+  <text x="302" y="250" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>RMSNorm → y_bf16</text>
+
+  <!-- Sub-step 4 -->
+  <rect x="478" y="199" width="180" height="58" rx="6" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="492" y="217" font-size="11.5" font-weight="700" fill="#1c2128">④ 动态 MXFP8 量化</text>
+  <text x="492" y="234" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>e4m3 + per-32 UE8M0</text>
+  <text x="492" y="250" font-size="11.5" fill="#0d5e58">直写下游物理布局</text>
+
+  <path d="M670 184 H701" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+
+  <!-- P1 Right Card: SymmBuffer -->
+  <rect x="702" y="103" width="222" height="162" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="716" y="124" font-size="13" font-weight="700" fill="#0d5e58">deep_gemm.SymmBuffer</text>
+  <text x="716" y="142" font-size="11.5" fill="#59636e">FFN 入口由 MoE 注入指针</text>
+  <text x="716" y="162" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>• x[:num_tokens] (FP8)</text>
+  <text x="716" y="180" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>• x_sf[:num_tokens]</text>
+  <text x="716" y="198" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>• shared_l1_acts_sf[:n]</text>
+  <line x1="716" y1="211" x2="910" y2="211" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="716" y="230" font-size="11.5" fill="#0d5e58">mega_moe_forward 指针断言</text>
+  <text x="716" y="248" font-size="11.5" fill="#0d5e58">零额外 HBM 拷贝直接路由</text>
+
+  <!-- P1 Bottom Callouts -->
+  <rect x="36" y="275" width="590" height="70" rx="7" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="50" y="295" font-size="12" font-weight="700" fill="#911c13">退出 mega_mhc 回退分步核的仅有两种特例：</text>
+  <text x="50" y="314" font-size="11.5" fill="#1c2128">① L0 Attn 入口（刚完成 expand_to_mhc，无前序 post）</text>
+  <text x="50" y="332" font-size="11.5" fill="#1c2128">② L1 / L14 Attn 入口（需在 post 与 pre 间插入 hc_post_intervention）</text>
+
+  <rect x="640" y="275" width="284" height="70" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="654" y="295" font-size="12" font-weight="700" fill="#1c2128">L39 FFN 末层收束 (Shifted HC)</text>
+  <text x="654" y="314" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>pre_layer_mix → [n, 5120]</text>
+  <text x="654" y="332" font-size="11.5" fill="#59636e">直入 output_norm，无独立 HCHead</text>
+
+  <!-- Panel 2: Engram Host-Memory RDMA Prefetch & hc_post_intervention -->
+  <rect x="20" y="368" width="920" height="282" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="388" font-size="11.5" font-weight="700" fill="#854b05" letter-spacing=".03em">2 · ENGRAM 主机内存单边 RDMA 后台预取与计算通信重叠 (§4)</text>
+  <text x="924" y="388" font-size="11.5" fill="#59636e" text-anchor="end">词表压缩 129,280 → 99,092 · 2/3/4-gram × 8 头 = 24 子表/层</text>
+
+  <!-- Swimlane 1: GPU Compute Stream -->
+  <rect x="36" y="402" width="92" height="62" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="82" y="429" font-size="12" font-weight="700" fill="#1b4b8a" text-anchor="middle">GPU 主干</text>
+  <text x="82" y="447" font-size="11.5" fill="#59636e" text-anchor="middle">计算流</text>
+
+  <rect x="136" y="402" width="118" height="62" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="195" y="421" font-size="12" font-weight="700" fill="#1c2128" text-anchor="middle">forward 入口</text>
+  <text x="195" y="438" font-size="11" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>prepare_ngram</text>
+  <text x="195" y="454" font-size="11" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>engram_hash</text>
+
+  <path d="M254 433 H265" fill="none" stroke="#59636e" stroke-width="1.4" marker-end="url(#arr-gray)"/>
+
+  <rect x="266" y="402" width="70" height="62" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="301" y="428" font-size="13" font-weight="700" fill="#1b4b8a" text-anchor="middle">L0</text>
+  <text x="301" y="447" font-size="11" fill="#59636e" text-anchor="middle">纯 SWA</text>
+
+  <path d="M336 433 H347" fill="none" stroke="#59636e" stroke-width="1.4" marker-end="url(#arr-gray)"/>
+
+  <rect x="348" y="402" width="86" height="62" rx="7" fill="#fceeed" stroke="#b42318" stroke-width="1.3"/>
+  <text x="391" y="422" font-size="12" font-weight="700" fill="#911c13" text-anchor="middle">L1 Attn</text>
+  <text x="391" y="439" font-size="11" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>hook_1</text>
+  <text x="391" y="455" font-size="11" fill="#911c13" text-anchor="middle">干预注入</text>
+
+  <path d="M434 433 H445" fill="none" stroke="#59636e" stroke-width="1.4" marker-end="url(#arr-gray)"/>
+
+  <rect x="446" y="402" width="122" height="62" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="507" y="421" font-size="12" font-weight="700" fill="#1b4b8a" text-anchor="middle">L2–L13</text>
+  <text x="507" y="438" font-size="11" fill="#59636e" text-anchor="middle">12 层 C2</text>
+  <text x="507" y="454" font-size="11" fill="#59636e" text-anchor="middle">Encoder</text>
+
+  <path d="M568 433 H579" fill="none" stroke="#59636e" stroke-width="1.4" marker-end="url(#arr-gray)"/>
+
+  <rect x="580" y="402" width="90" height="62" rx="7" fill="#fceeed" stroke="#b42318" stroke-width="1.3"/>
+  <text x="625" y="422" font-size="12" font-weight="700" fill="#911c13" text-anchor="middle">L14 Attn</text>
+  <text x="625" y="439" font-size="11" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>hook_14</text>
+  <text x="625" y="455" font-size="11" fill="#911c13" text-anchor="middle">干预注入</text>
+
+  <!-- Swimlane 2: Async One-Sided RDMA Prefetch -->
+  <rect x="36" y="484" width="92" height="72" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="82" y="508" font-size="12" font-weight="700" fill="#854b05" text-anchor="middle">网卡 RDMA</text>
+  <text x="82" y="525" font-size="11.5" fill="#59636e" text-anchor="middle">后台预取</text>
+  <text x="82" y="542" font-size="11" fill="#854b05" text-anchor="middle">单边异步</text>
+
+  <!-- Launch stem from forward entry to both RDMA bars -->
+  <path d="M178 464 V541 H195" fill="none" stroke="#a15c07" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
+  <path d="M178 503 H195" fill="none" stroke="#a15c07" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
+
+  <!-- RDMA Bar 1: L1 fetch -->
+  <rect x="196" y="488" width="206" height="30" rx="6" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="299" y="507" font-size="11.5" font-weight="600" fill="#854b05" text-anchor="middle">L1 RDMA (藏于 L0 后)</text>
+
+  <!-- RDMA Bar 2: L14 fetch -->
+  <rect x="196" y="526" width="440" height="30" rx="6" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="416" y="545" font-size="11.5" font-weight="600" fill="#854b05" text-anchor="middle">L14 RDMA 后台预取 (完整掩盖于 L0–L13 十四层计算后)</text>
+
+  <!-- Harvest arrows up to L1 Attn and L14 Attn -->
+  <path d="M391 488 V465" fill="none" stroke="#a15c07" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
+  <path d="M625 526 V465" fill="none" stroke="#a15c07" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
+
+  <!-- Storage feeder arrows up into RDMA -->
+  <path d="M298 576 V557" fill="none" stroke="#a15c07" stroke-width="1.4" stroke-dasharray="4 2" marker-end="url(#arr-amber)"/>
+  <path d="M544 576 V557" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 2" marker-end="url(#arr-teal)"/>
+
+  <!-- Bottom Storage Cards -->
+  <rect x="36" y="576" width="370" height="60" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="50" y="597" font-size="12" font-weight="700" fill="#854b05">CPU 主机内存 · FP8 表 183.1 GiB (ENP 分片)</text>
+  <text x="50" y="617" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>L1: 384,006,168 · L14: 384,016,682 (d=256)</text>
+
+  <rect x="418" y="576" width="252" height="60" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="432" y="597" font-size="12" font-weight="700" fill="#0d5e58">GPU/NVLink Scale (5.72 GiB)</text>
+  <text x="432" y="617" font-size="11.5" fill="#59636e">UE8M0 8 B/行 · gather_sf 常驻</text>
+
+  <!-- Arrow from L14 Attn -> hc_post_intervention detail box -->
+  <path d="M670 433 H687" fill="none" stroke="#b42318" stroke-width="1.5" marker-end="url(#arr-red)"/>
+
+  <!-- Right Column: hc_post_intervention Detail -->
+  <rect x="688" y="402" width="236" height="234" rx="7" fill="#ffffff" stroke="#b42318" stroke-width="1.4"/>
+  <text x="702" y="423" font-size="13" font-weight="700" fill="#911c13">hc_post_intervention</text>
+  <text x="702" y="441" font-size="11.5" fill="#59636e">L1/L14: hc_post 与 pre 之间</text>
+
+  <!-- Step 1 -->
+  <rect x="700" y="451" width="212" height="46" rx="6" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="714" y="469" font-size="11.5" font-weight="700" fill="#854b05">① embed_hook() 收割就绪</text>
+  <text x="714" y="487" font-size="11.5" fill="#1c2128">FP8 6144 维 + TMA Scale</text>
+
+  <path d="M806 497 V508" fill="none" stroke="#59636e" stroke-width="1.4" marker-end="url(#arr-gray)"/>
+
+  <!-- Step 2 -->
+  <rect x="700" y="509" width="212" height="46" rx="6" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="714" y="527" font-size="11.5" font-weight="700" fill="#1b4b8a">② fused_kv_projection</text>
+  <text x="714" y="545" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>FP8 6144 → [q, 5, 5120]</text>
+
+  <path d="M806 555 V566" fill="none" stroke="#59636e" stroke-width="1.4" marker-end="url(#arr-gray)"/>
+
+  <!-- Step 3 -->
+  <rect x="700" y="567" width="212" height="60" rx="6" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="714" y="585" font-size="11.5" font-weight="700" fill="#5638a3">③ engram_gate_fwd</text>
+  <text x="714" y="602" font-size="11.5" fill="#1c2128">images_seq_mask 屏蔽图像</text>
+  <text x="714" y="619" font-size="11.5" fill="#5638a3">inplace 原地注入 4 路残差</text>
+</svg>

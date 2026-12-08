@@ -4,7 +4,7 @@ date: 2026-12-08 12:03:00 +0800
 description: "剖析 DeepInfer 如何通过统一零开销调度、三层共享池图捕获与 MappedHostMemoryTensor、定点数二叉树耦合拒绝采样及异步结构化输出，消除主机侧气泡并保证批不变确定性。"
 tags: [LLM, Inference, DeepInfer]
 math: true
-mermaid: true
+mermaid: false
 ---
 
 本篇是 DeepInfer（基于 `deepseek-ai/deepinfer` 仓库 `main` 分支 commit `68f0edb`）源码深度解析系列的第四篇。在[第三篇](/blog/2026/12/08/deepinfer-03-dflash-varlen-specdec/)中，我们拆解了 DFlash 投机草稿模型与基于置信度的动态变长验证；而在下一篇[第五篇](/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/)中，我们将转向集群级的 Wide-EP、Mega-MoE 与 Mirror-CP。在此之前，决定单实例有效算力上限的核心矛盾必须先被拆解：**当稀疏注意力与投机解码将单步计算压入毫秒级后，CPU 调度、元数据构建、H2D 拷贝、采样同步与结构化约束往往反超 GPU 计算成为新的性能墙**。
@@ -34,31 +34,7 @@ DeepInfer 在 `Worker.execute_model_step`（`deepinfer/worker/worker.py`）中�
 3. **`Sample(N)`**：若有跨步修正，先等待 `correction.ready_evt.synchronize()` 并将 GPU 写回的 `seqlens_q_cpu` 刷新到 CPU 元数据，再通过 `ModelRunner.execute_sample` 发射目标验证采样与 DFlash 草稿生成，最后执行 `pre_sampler_sync` 并记录 `sample_end_evt`。
 4. **`Defer(N)`**：开启 `DEEPINFER_ZERO_OVERHEAD_SCHEDULING=1` 时直接把 `curr_step_state` 暂存到 `self.prev_step_state` 返回，使 `Schedule(N+1)` 与 `Sample(N)` 并行重叠；关闭 ZOS 时则在原地等待 `sample_end_evt` 并完成本步后处理。
 
-```mermaid
-flowchart TB
-    subgraph CPU["Host CPU 主线程（Driver Worker / LLMEngine）"]
-        direction LR
-        C1["Schedule(N) 与输入打包"] --> C2["发射 Forward(N) [forbid_cuda_sync]"]
-        C2 --> C3["同步 sample_end_evt(N-1) 执行 Post-Process(N-1)"]
-        C3 --> C4["同步 ready_evt(N) 刷新采样元数据"]
-        C4 --> C5["发射 Sample(N) [forbid_cuda_sync] + pre_sampler_sync"]
-        C5 --> C6["Defer(N) 立即进入 Schedule(N+1)"]
-    end
-
-    subgraph GPU["Device 计算流（主模型 / 采样 / DFlash）"]
-        direction LR
-        G0["Sample(N-1) + DFlash(N-1)"] --> G1["ZOS GPU 修正核 + Forward(N) Graph Replay"]
-        G1 --> G2["TargetSampling(N) Graph Replay"]
-        G2 --> G3["DFlash(N) Graph Replay"]
-        G3 --> G4["Forward(N+1) 连续无气泡执行"]
-    end
-
-    C2 -.->|"异步入队"| G1
-    G0 -.->|"sample_end_evt(N-1)"| C3
-    G1 -.->|"ready_evt(N) 写回 seqlens_q_cpu"| C4
-    C5 -.->|"异步入队"| G2
-    G3 -.->|"sample_end_evt(N)"| C6
-```
+![DeepInfer 统一零开销调度四阶段流水线与经典同步循环时间轴对比](/assets/posts/deepinfer/04-zos-pipeline-timeline.svg)
 
 为了防止热路径混入任何隐式同步（如 `.item()` 或非 pinned 拷贝），`ModelRunner.execute_main_model` 与 `execute_sample`（`deepinfer/worker/model_runner.py`）均被 `forbid_cuda_sync()` 包裹。该守卫由 `deepinfer/utils.py` 中的 `_SyncDebugArbiter` 实现：内部调用 `torch.cuda.set_sync_debug_mode("error")`，拦截一切 PyTorch 可见的隐式同步，而 PyTorch 调试模式不拦截 `torch.cuda.Event.synchronize()`，从而精确放行 ZOS 的显式事件等待；生命周期同步操作可通过 `allow_cuda_sync()` 临时豁免，调试期可用 `DEEPINFER_DISABLE_SYNC_GUARD=1` 关闭。
 
@@ -132,29 +108,7 @@ Decode 阶段若只捕获主干 Transformer，后续的 RMSNorm、LM Head、词�
 - **Host-Read**：图内 `apply_token_bitmask` 直读 pinned `SoMaskBuffer.bitmask`；图前 `prepare_verification_input` 直读 pinned `SoMaskBuffer.row_mask`。
 - **Host-Write**：图内 `finalize_sampling` 直写全部 `TargetSamplingOutput` 主机张量（`sampled`/`verified` token、logprobs、top-k、`first_token_positions`、`num_generated_tokens`、`num_verified_tokens` 等）；`get_accept_result` 直写 `predicted_accept_rates`；`MTPInfoPool.store`（`store_mtp_info`）直写 `DFlash.output_cpu`；ZOS 的 `compute_seqlens_q_by_confidence_rates` 直写 `seqlens_q_cpu`。
 
-```mermaid
-flowchart LR
-    subgraph HOST["Pinned Host Memory（UVA / pinned_mem_register:True）"]
-        H1["SoMaskBuffer.bitmask 与 row_mask"]
-        H2["TargetSamplingOutput 固定 CPU 缓冲"]
-        H3["DFlash.output_cpu 固定 CPU 缓冲"]
-    end
-
-    subgraph POOL["共享 graph_memory_pool + 共享 graph_stream（顺序回放）"]
-        direction TB
-        G1["Tier 1: Main Model Graph"] --> G2["prepare_verification_input + Tier 2: TargetSampling Graph"]
-        G2 --> G3["Tier 3: DFlash Draft Graph"]
-        MTP["MTPInfoPool 固定设备缓冲（跨步读写槽位 1..max_num_seqs）"]
-        G3 -->|"写入本轮草稿与 logprobs"| MTP
-        MTP -->|"下一轮验证读取"| G2
-    end
-
-    H1 -->|"MappedHostMemoryTensor 零拷贝直读"| G2
-    G2 -->|"finalize_sampling 零拷贝直写"| H2
-    G3 -->|"store_mtp_info 零拷贝直写"| H3
-    G2 -.->|"replay_done 置 pending_read 防覆写"| H1
-    G3 -.->|"sample_end_evt 防提前读与下步覆写"| H2
-```
+![DeepInfer 三层共享池图捕获与 MappedHostMemoryTensor 零拷贝 I/O 架构](/assets/posts/deepinfer/04-three-tier-graphs-mapped-io.svg)
 
 固定 pinned 缓冲跨步复用必须由事件护栏杜绝读写竞争：
 

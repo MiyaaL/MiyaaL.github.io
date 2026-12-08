@@ -1,0 +1,194 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" role="img" aria-labelledby="title desc" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="title">DeepInfer 双层缓存物理内存布局、128-Tok 落盘契约与硬件大页分配</title>
+  <desc id="desc">DeepInfer 双池物理内存映射：Pool A 为 Paged gpu_blocks（128 tok/block，4 个 KV Source 层 L2/L8/L14/L20 的 MXFP4 68 B 与 NVFP4 288 B 切片共 113,920 B，补齐 128 B 按 lcm(128,288)=1,152 B 对齐至 114,048 B/block，异步落盘至 3FS 10+2 EC SSD 集群）；Pool B 为 Fixed-Slot StateBlock（前部 Stored Region 存 20 层 Encoder SWA 共 1,415,040 B，仅切片落本机 Host DRAM 并经 400G VLAN 拉取；后部 Dropped Region 含 20 层 Consumer SWA、3 层 DFlash SWA 与 L2/L8/L14 C2 ca_state，仅在 TO_CE=True 时全量迁移至 Decode CE）；底部展示 128-tok KVStore 契约、双重 Bounded Replay 退避以及 CUDA cuMemAlloc 与昇腾 ACL_MEM_MALLOC_HUGE1G_ONLY 1 GiB 大页分配策略。</desc>
+
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#a15c07"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="960" height="640" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="28" font-size="15" font-weight="700" fill="#1c2128">DeepInfer 双层缓存物理内存布局、128-Tok 落盘契约与大页分配</text>
+  <text x="24" y="48" font-size="12" fill="#59636e">cache_engine.py · Paged gpu_blocks (891 B/tok, 46× 压缩) vs Fixed-Slot StateBlock · CUDA / 昇腾 950DT</text>
+
+  <!-- Legend Pills -->
+  <rect x="600" y="13" width="92" height="20" rx="10" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="646" y="27" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">KV/Stored</text>
+
+  <rect x="698" y="13" width="76" height="20" rx="10" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="736" y="27" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle">C1 共享</text>
+
+  <rect x="780" y="13" width="84" height="20" rx="10" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="822" y="27" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">对齐/状态</text>
+
+  <rect x="870" y="13" width="68" height="20" rx="10" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="904" y="27" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">丢弃区</text>
+
+  <line x1="20" y1="58" x2="940" y2="58" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- BAND 1: Pool A Paged gpu_blocks -->
+  <rect x="20" y="66" width="920" height="164" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="84" font-size="11.5" font-weight="700" fill="#0d5e58" letter-spacing="0.03em">POOL A · PAGED gpu_blocks (128 tok/blk · 114,048 B/blk · 4 Source 层 · 1M = 891 MiB)</text>
+
+  <!-- Block 0 Dummy badge -->
+  <rect x="712" y="70" width="214" height="19" rx="9" fill="#ffffff" stroke="#c7cdd4" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="819" y="83" font-size="11" fill="#59636e" text-anchor="middle">Blk 0: Dummy 保留 (Graph)</text>
+
+  <!-- Block k Byte Map Container -->
+  <rect x="34" y="92" width="658" height="70" rx="7" fill="#ffffff" stroke="#0f766e" stroke-width="1.4"/>
+
+  <!-- L2 C2 -->
+  <rect x="40" y="98" width="134" height="58" rx="5" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="107" y="116" font-size="11.5" font-weight="700" fill="#0d5e58" text-anchor="middle">L2 (C2 · 64t)</text>
+  <text x="107" y="132" font-size="11" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>4,352+18,432</text>
+  <text x="107" y="148" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">22,784 B</text>
+
+  <!-- L8 C2 -->
+  <rect x="178" y="98" width="134" height="58" rx="5" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="245" y="116" font-size="11.5" font-weight="700" fill="#0d5e58" text-anchor="middle">L8 (C2 · 64t)</text>
+  <text x="245" y="132" font-size="11" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>4,352+18,432</text>
+  <text x="245" y="148" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">22,784 B</text>
+
+  <!-- L14 C2 -->
+  <rect x="316" y="98" width="134" height="58" rx="5" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="383" y="116" font-size="11.5" font-weight="700" fill="#0d5e58" text-anchor="middle">L14 (C2 · 64t)</text>
+  <text x="383" y="132" font-size="11" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>4,352+18,432</text>
+  <text x="383" y="148" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">22,784 B</text>
+
+  <!-- L20 C1 -->
+  <rect x="454" y="98" width="160" height="58" rx="5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="534" y="116" font-size="11.5" font-weight="700" fill="#5638a3" text-anchor="middle">L20 (C1 · 128t)</text>
+  <text x="534" y="132" font-size="11" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>8,704+36,864</text>
+  <text x="534" y="148" font-size="11" font-weight="700" fill="#5638a3" text-anchor="middle">45,568 B · 20层</text>
+
+  <!-- Tail Pad -->
+  <rect x="618" y="98" width="68" height="58" rx="5" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="652" y="116" font-size="11" font-weight="700" fill="#854b05" text-anchor="middle">Pad</text>
+  <text x="652" y="132" font-size="11" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>+128B</text>
+  <text x="652" y="148" font-size="11" fill="#854b05" text-anchor="middle">0.11%</text>
+
+  <!-- Pool A Row 2: Format & Alignment Cards -->
+  <rect x="34" y="170" width="210" height="50" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="48" y="190" font-size="12" font-weight="700" fill="#0d5e58">ica_cache · MXFP4 68 B</text>
+  <text x="48" y="208" font-size="11.5" fill="#59636e">block-wide: 64B+4B UE8M0</text>
+
+  <rect x="252" y="170" width="214" height="50" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="266" y="190" font-size="12" font-weight="700" fill="#0d5e58">ca_cache · NVFP4 288 B</text>
+  <text x="266" y="208" font-size="11.5" fill="#59636e">interleaved 256B+32B E4M3</text>
+
+  <rect x="474" y="170" width="218" height="50" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="488" y="190" font-size="12" font-weight="700" fill="#854b05">lcm(128,288) = 1,152 B</text>
+  <text x="488" y="208" font-size="11.5" fill="#1c2128">114,048B · freelist/buddy</text>
+
+  <!-- Pool A -> 3FS SSD Arrow -->
+  <path d="M692 127 H709" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+
+  <!-- Pool A Right Target: 3FS SSD Cluster -->
+  <rect x="712" y="92" width="214" height="128" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="726" y="114" font-size="13" font-weight="700" fill="#0d5e58">专用 3FS SSD 集群</text>
+  <text x="726" y="134" font-size="11.5" fill="#1c2128">• 异步落盘 (128 tok 粒度)</text>
+  <text x="726" y="152" font-size="11.5" fill="#1c2128">• 10+2 EC · 约 100 PiB</text>
+  <text x="726" y="170" font-size="11.5" font-weight="600" fill="#0d5e58">• 72h Agent / 7d Chatbot</text>
+  <text x="726" y="188" font-size="11.5" fill="#59636e">• 昇腾: 1 GiB 大页分配</text>
+  <text x="726" y="206" font-size="11.5" fill="#59636e">  抑制 1M 稀疏 TLB miss</text>
+
+  <!-- BAND 2: Pool B Fixed-Slot gpu_states (StateBlock) -->
+  <rect x="20" y="242" width="920" height="194" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="260" font-size="11.5" font-weight="700" fill="#5638a3" letter-spacing="0.03em">POOL B · FIXED-SLOT gpu_states (每序列 1 个 StateBlock · 前留后弃分区布局)</text>
+
+  <!-- Slot 0 Dummy badge -->
+  <rect x="712" y="246" width="214" height="19" rx="9" fill="#ffffff" stroke="#c7cdd4" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="819" y="259" font-size="11" fill="#59636e" text-anchor="middle">Slot 0: Dummy 保留 (Graph)</text>
+
+  <!-- Stored-only orthogonal route to Host DRAM -->
+  <path d="M174 296 V280 H709" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+  <rect x="330" y="270" width="242" height="20" rx="10" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="451" y="284" font-size="11.5" font-weight="600" fill="#0d5e58" text-anchor="middle">仅截取 Stored 前缀 (1.415 MB)</text>
+
+  <!-- StateBlock Contiguous Container -->
+  <rect x="34" y="296" width="658" height="70" rx="7" fill="#ffffff" stroke="#6d4bc4" stroke-width="1.4"/>
+
+  <!-- Stored Region -->
+  <rect x="40" y="302" width="268" height="58" rx="5" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="174" y="320" font-size="12" font-weight="700" fill="#0d5e58" text-anchor="middle">STORED · 20 层 Encoder SWA</text>
+  <text x="174" y="336" font-size="11.5" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>L0–L19 · 1,415,040 B</text>
+  <text x="174" y="352" font-size="11" fill="#0d5e58" text-anchor="middle">20×134×528B MXFP8 · 32B对齐</text>
+
+  <!-- Stored / Dropped Cut Line -->
+  <line x1="312" y1="300" x2="312" y2="362" stroke="#b42318" stroke-width="1.5" stroke-dasharray="3 2"/>
+
+  <!-- Dropped Consumer + DFlash SWA -->
+  <rect x="316" y="302" width="198" height="58" rx="5" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="415" y="320" font-size="11.5" font-weight="700" fill="#911c13" text-anchor="middle">DROPPED · Consumer SWA</text>
+  <text x="415" y="336" font-size="11" fill="#1c2128" text-anchor="middle">L20–L39 (20层) + 3 DFlash</text>
+  <text x="415" y="352" font-size="11" fill="#911c13" text-anchor="middle">YOCO Replay 重建</text>
+
+  <!-- Dropped C2 ca_state -->
+  <rect x="520" y="302" width="166" height="58" rx="5" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="603" y="320" font-size="11.5" font-weight="700" fill="#854b05" text-anchor="middle">DROPPED · ca_state</text>
+  <text x="603" y="336" font-size="11" fill="#1c2128" text-anchor="middle">L2/L8/L14 C2 FP32</text>
+  <text x="603" y="352" font-size="11" fill="#854b05" text-anchor="middle">r=2 | 128 免持久化</text>
+
+  <!-- Pool B Row 2: Ring Expansion & Alignment -->
+  <rect x="34" y="374" width="374" height="50" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="48" y="394" font-size="12" font-weight="700" fill="#5638a3">扩环: B_kvstore = B_inf + 128 + K_yoco</text>
+  <text x="48" y="412" font-size="11.5" fill="#59636e">TileLang 重排: p mod B_inf ↔ p mod B_kvstore</text>
+
+  <rect x="418" y="374" width="274" height="50" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="432" y="394" font-size="12" font-weight="700" fill="#854b05">槽位对齐 lcm(32,528) = 1,056 B</text>
+  <text x="432" y="412" font-size="11.5" fill="#59636e">生产 134 / 开源 NextN=5 -&gt; 144</text>
+
+  <!-- Full StateBlock -> Decode CE Arrow -->
+  <path d="M692 346 H702 V390 H709" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <!-- Pool B Right Top Target: Host DRAM + 400G VLAN -->
+  <rect x="712" y="271" width="214" height="80" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="726" y="290" font-size="13" font-weight="700" fill="#0d5e58">Host DRAM + 400G</text>
+  <text x="726" y="308" font-size="11.5" fill="#1c2128">• 仅存本机 DRAM, 零跳拷</text>
+  <text x="726" y="325" font-size="11.5" fill="#1c2128">• 跨机经 400G VLAN 拉取</text>
+  <text x="726" y="342" font-size="11.5" fill="#0d5e58">• Entrypoint 统一目录</text>
+
+  <!-- Pool B Right Bottom Target: Decode Instance CE -->
+  <rect x="712" y="359" width="214" height="65" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="726" y="379" font-size="13" font-weight="700" fill="#1b4b8a">Decode 实例 (CE)</text>
+  <text x="726" y="398" font-size="11.5" fill="#1c2128">• TO_CE=True 全量迁移</text>
+  <text x="726" y="415" font-size="11.5" fill="#1c2128">• SWA 重排 + 直拷 ca_state</text>
+
+  <!-- BAND 3: KVStore 128-Tok Contract & Hardware Allocation -->
+  <rect x="20" y="448" width="920" height="180" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="467" font-size="11.5" font-weight="700" fill="#59636e" letter-spacing="0.04em">3 · 128-TOK KVSTORE 落盘/退避契约 与 跨平台底层物理显存分配</text>
+
+  <!-- Band 3 Left Card: KVStore 128-tok Grain & Dual Bounded Replay -->
+  <rect x="34" y="478" width="436" height="138" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="48" y="499" font-size="13" font-weight="700" fill="#854b05">KVSTORE_GRAIN = 128 契约与双重 Bounded Replay</text>
+  <text x="48" y="519" font-size="11.5" fill="#1c2128">• C2 窗口 r=2 整除 128 -&gt; 落盘点无未配对 ca_state</text>
+  <text x="48" y="538" font-size="11.5" fill="#1c2128">• 命中上限 L_1 ≤ L - 134 (留 128 窗 + 6 回退重建解码 SWA)</text>
+  <text x="48" y="557" font-size="11.5" fill="#1c2128">• 查 3FS 命中 L_1 后查 SWA: 命中直接复原, 缺失退至 L_1 - 128</text>
+  <text x="48" y="576" font-size="11.5" font-weight="600" fill="#854b05">• 单块退避重放仅重算 Encoder SWA, 复用 Block KV 不覆写</text>
+  <text x="48" y="595" font-size="11.5" fill="#59636e">• TileLang 核: select_state_slice / load_state_to_cache</text>
+
+  <!-- Band 3 Right Card: CUDA vs Ascend 1 GiB Hugepage -->
+  <rect x="490" y="478" width="436" height="138" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="504" y="499" font-size="13" font-weight="700" fill="#1b4b8a">底层物理分配: CUDA 直调 vs 昇腾 1 GiB HBM 大页</text>
+  <text x="504" y="519" font-size="11.5" fill="#1c2128">• _alloc_gpu_uint8 绕过 PyTorch 分配器, 零碎片且支持 IPC</text>
+  <text x="504" y="538" font-size="11.5" fill="#1c2128">• CUDA (cuda_utils.cpp): cuMemAlloc 连续线性物理显存</text>
+  <text x="504" y="557" font-size="11.5" font-weight="600" fill="#1b4b8a">• 昇腾 gpu_blocks: ACL_MEM_MALLOC_HUGE1G_ONLY</text>
+  <text x="504" y="576" font-size="11.5" fill="#1c2128">  1 GiB 大页 + 2 MiB IPC 对齐, 消除 1M top-512 TLB miss</text>
+  <text x="504" y="595" font-size="11.5" fill="#59636e">• 昇腾 gpu_states: ACL_MEM_MALLOC_HUGE_FIRST (4 KiB 对齐)</text>
+</svg>

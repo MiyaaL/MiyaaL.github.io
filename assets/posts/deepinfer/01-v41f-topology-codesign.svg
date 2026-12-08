@@ -1,0 +1,181 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="660" viewBox="0 0 960 660" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">DeepSeek-V4.1-Flash 40+3 层异构拓扑与跨层共享数据流</title>
+  <desc id="d">DeepSeek-V4.1-Flash 的完整前向拓扑：从多模态输入与 EngramRuntime.fetch 入口异步 RDMA 预取开始，经视觉编码与 expand_to_mhc 四路残差主干进入 L0-L1 纯 SWA 与 L2-L19 C2 Encoder（KV/Index-K/TopK 源为 L2、L8、L14，L1 与 L14 挂载 Engram），在 L20 YOCO 截断边界分叉为更新 L20 全局主 KV/候选块源的全序列路径与紧凑尾部路径，经 L20-L39 YOCO Consumer（共享 L20 主 KV，每 4 层重算 TopK）汇入无 HCHead 的主干输出与 L40-L42 DFlash 三层草稿模型；底部汇总 SharedLayerTopology 区段细化链与 CrossLayerRuntime 六类单槽状态。</desc>
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#a15c07"/>
+    </marker>
+  </defs>
+
+  <rect width="960" height="660" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="28" font-size="15" font-weight="700" fill="#1c2128">DeepSeek-V4.1-Flash 40+3 层异构拓扑与跨层共享数据流</text>
+  <text x="24" y="48" font-size="12" fill="#59636e">4 个 KV 源层 · 8 个稀疏索引源层 · L20 YOCO 截断边界 · 单槽跨层复用与 DFlash 草稿</text>
+
+  <!-- Legend Row 1 -->
+  <rect x="556" y="11" width="124" height="21" rx="10.5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="618" y="25" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">Encoder / 计算</text>
+  <rect x="688" y="11" width="118" height="21" rx="10.5" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="747" y="25" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">KV / 索引共享</text>
+  <rect x="814" y="11" width="122" height="21" rx="10.5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="875" y="25" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle">YOCO / DFlash</text>
+
+  <!-- Legend Row 2 -->
+  <rect x="618" y="36" width="154" height="21" rx="10.5" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="695" y="50" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">Engram RDMA 预取</text>
+  <rect x="780" y="36" width="156" height="21" rx="10.5" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="858" y="50" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">L20 YOCO 截断边界</text>
+
+  <line x1="20" y1="66" x2="940" y2="66" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- Tier 1: Input & Async Engram Prefetch -->
+  <rect x="20" y="76" width="256" height="84" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="34" y="97" font-size="13" font-weight="700" fill="#1c2128">多模态输入</text>
+  <text x="34" y="115" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>Token IDs + Raw RGB Images</text>
+  <text x="34" y="132" font-size="11.5" fill="#59636e">词表 129,280 · 上下文 1,048,576</text>
+  <text x="34" y="149" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>H = 5120 · images_seq_mask</text>
+
+  <!-- Async arrow Input -> EngramRuntime.fetch -->
+  <path d="M276 118 H411" fill="none" stroke="#a15c07" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
+  <rect x="290" y="107" width="106" height="22" rx="11" fill="#ffffff" stroke="#a15c07" stroke-width="1"/>
+  <text x="343" y="122" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">入口异步发射</text>
+
+  <rect x="412" y="76" width="528" height="84" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="426" y="97" font-size="13" font-weight="700" fill="#854b05">EngramRuntime.fetch（主机内存单边 RDMA 后台预取）</text>
+  <text x="426" y="116" font-size="11.5" fill="#1c2128">24 头质数哈希: L1 384,006,168 行 · L14 384,016,682 行</text>
+  <text x="426" y="133" font-size="11.5" fill="#59636e">ENP 主机内存 FP8 表 (183.1 GiB) + NVLink UE8M0 Scale (5.72 GiB)</text>
+  <text x="426" y="150" font-size="11.5" fill="#854b05">立即返回 {1: hook_1, 14: hook_14} · 延迟藏于前序层计算之后</text>
+
+  <!-- Arrow Input -> MultimodalEmbedding -->
+  <path d="M148 160 V198" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- Tier 2 Left: MultimodalEmbedding + mHC Expand -->
+  <rect x="20" y="199" width="256" height="114" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="34" y="220" font-size="13" font-weight="700" fill="#1b4b8a">MultimodalEmbedding + mHC</text>
+  <text x="34" y="239" font-size="11.5" fill="#1c2128">32L ViT + 3×3 降采样 + MLP</text>
+  <text x="34" y="256" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>MlpProjector (9216 → 5120)</text>
+  <text x="34" y="274" font-size="11.5" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>expand_to_mhc → (n, 4, 5120)</text>
+  <text x="34" y="292" font-size="11.5" fill="#59636e">4 路 BF16 残差主干 (40 KiB/tok)</text>
+
+  <!-- Tier 2 Right: Encoder Outer Panel -->
+  <rect x="304" y="192" width="636" height="130" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="318" y="210" font-size="11.5" font-weight="700" fill="#1b4b8a" letter-spacing=".04em">ENCODER (L0–L19)</text>
+
+  <!-- Arrow MultimodalEmbedding -> L0-L1 -->
+  <path d="M276 266 H317" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <!-- L0-L1 Card -->
+  <rect x="318" y="220" width="244" height="92" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="332" y="241" font-size="13" font-weight="700" fill="#1b4b8a">L0–L1 起始层 (C0 纯 SWA)</text>
+  <text x="332" y="260" font-size="11.5" fill="#1c2128">窗宽 128 · sparse_stage = 0</text>
+  <text x="332" y="277" font-size="11.5" fill="#59636e">独立 SWA 缓存 (528 B/tok)</text>
+  <text x="332" y="295" font-size="11.5" fill="#854b05">L1 挂载 Engram #1 (藏于 L0 后)</text>
+
+  <!-- Arrow L0-L1 -> L2-L19 -->
+  <path d="M562 266 H589" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <!-- L2-L19 Card -->
+  <rect x="590" y="220" width="336" height="92" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="604" y="241" font-size="13" font-weight="700" fill="#1b4b8a">L2–L19 编码主体 (18 层 · C2 压缩)</text>
+  <text x="604" y="260" font-size="11.5" fill="#1c2128">SWA + C2 Sparse MLA (index_topk = 512)</text>
+  <text x="604" y="277" font-size="11.5" fill="#0d5e58">KV / Index-K / TopK 源 = L2, L8, L14</text>
+  <text x="604" y="295" font-size="11.5" fill="#854b05">L14 挂载 Engram #2 (藏于 L0–L13 后)</text>
+
+  <!-- Engram hook arrows down into L1 and L14 -->
+  <path d="M490 160 V219" fill="none" stroke="#a15c07" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
+  <rect x="451" y="166" width="78" height="20" rx="10" fill="#ffffff" stroke="#a15c07" stroke-width="1"/>
+  <text x="490" y="180" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">L1 hook</text>
+
+  <path d="M758 160 V219" fill="none" stroke="#a15c07" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
+  <rect x="716" y="166" width="84" height="20" rx="10" fill="#ffffff" stroke="#a15c07" stroke-width="1"/>
+  <text x="758" y="180" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">L14 hook</text>
+
+  <!-- Orthogonal bus from L2-L19 to L20 YOCO Boundary -->
+  <path d="M758 312 V340 H126 V357" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <rect x="358" y="329" width="214" height="22" rx="11" fill="#ffffff" stroke="#245da6" stroke-width="1"/>
+  <text x="465" y="344" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">N_prefill = 20 编解码分界</text>
+
+  <!-- Tier 3 Col 1: L20 YOCO Boundary -->
+  <rect x="20" y="358" width="212" height="184" rx="7" fill="#fceeed" stroke="#b42318" stroke-width="1.4"/>
+  <text x="34" y="380" font-size="13" font-weight="700" fill="#911c13">L20 YOCO 截断边界</text>
+  <text x="34" y="399" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>compact_yoco_boundary</text>
+  <text x="34" y="417" font-size="11.5" fill="#911c13" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>layer_kv_map[20] == 20</text>
+  <text x="34" y="435" font-size="11.5" fill="#59636e">禁止 KV 共享跨过 L20</text>
+  <line x1="34" y1="448" x2="218" y2="448" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="34" y="467" font-size="11.5" fill="#0d5e58">• full_hidden 写 L20 KV</text>
+  <text x="34" y="485" font-size="11.5" fill="#5638a3">• compact 尾部送后端</text>
+  <text x="34" y="503" font-size="11.5" fill="#59636e">  Prefill 后端算力减半</text>
+  <text x="34" y="521" font-size="11.5" fill="#59636e">• 重排 images_seq_mask</text>
+
+  <!-- Branch arrows from L20 Boundary to L20 KV and L20-L39 Consumer -->
+  <path d="M232 400 H316" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <rect x="244" y="374" width="56" height="20" rx="10" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="272" y="388" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">full</text>
+
+  <path d="M232 504 H316" fill="none" stroke="#6d4bc4" stroke-width="1.5" marker-end="url(#arr-purple)"/>
+  <rect x="236" y="478" width="76" height="20" rx="10" fill="#ffffff" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="274" y="492" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle">compact</text>
+
+  <!-- Tier 3 Col 2 Top: L20 Global Main KV & Candidate Source -->
+  <rect x="318" y="358" width="324" height="72" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="332" y="379" font-size="13" font-weight="700" fill="#0d5e58">L20 全局主 KV / Index-K / 候选块源</text>
+  <text x="332" y="398" font-size="11.5" fill="#1c2128">ca_cache 288 B · ica_cache 68 B/tok</text>
+  <text x="332" y="416" font-size="11.5" fill="#59636e">候选块源: 2048×8 块 (16,384 tok)</text>
+
+  <!-- Shared KV arrow down to L20-L39 Consumer -->
+  <path d="M390 430 V456" fill="none" stroke="#0f766e" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#arr-teal)"/>
+  <rect x="404" y="434" width="146" height="20" rx="10" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="477" y="448" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">跨 20 层共享主 KV</text>
+
+  <!-- Tier 3 Col 2 Bottom: L20-L39 YOCO Consumer -->
+  <rect x="318" y="458" width="324" height="84" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="332" y="479" font-size="13" font-weight="700" fill="#5638a3">L20–L39 Consumer (20 层 · C1)</text>
+  <text x="332" y="497" font-size="11.5" fill="#1c2128">SWA + C1 Sparse MLA · TopK = 512</text>
+  <text x="332" y="514" font-size="11.5" fill="#59636e">TopK 源每 4 层重算: L20/24/28/32/36</text>
+  <text x="332" y="531" font-size="11.5" fill="#5638a3">主干 MoE: 384E Top-6 + 1 共享专家</text>
+
+  <!-- Arrows from L20-L39 to Main Output and DFlash -->
+  <path d="M642 484 H658 V394 H673" fill="none" stroke="#6d4bc4" stroke-width="1.5" marker-end="url(#arr-purple)"/>
+  <path d="M642 508 H673" fill="none" stroke="#6d4bc4" stroke-width="1.5" marker-end="url(#arr-purple)"/>
+
+  <!-- Tier 3 Col 3 Top: Main Output -->
+  <rect x="674" y="358" width="266" height="74" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="688" y="379" font-size="13" font-weight="700" fill="#5638a3">主干输出 (无独立 HCHead)</text>
+  <text x="688" y="398" font-size="11.5" fill="#1c2128">Shifted mHC 末层 pre_layer_mix</text>
+  <text x="688" y="416" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>output_norm + LM Head (BF16)</text>
+
+  <!-- Tier 3 Col 3 Bottom: DFlash L40-L42 -->
+  <rect x="674" y="444" width="266" height="98" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="688" y="465" font-size="13" font-weight="700" fill="#5638a3">DFlash L40–L42 (3 层草稿)</text>
+  <text x="688" y="483" font-size="11.5" fill="#1c2128">L37–L39 特征 · 纯 SWA(128)</text>
+  <text x="688" y="500" font-size="11.5" fill="#59636e">精简 MoE: 128E Top-3 + 1 共享</text>
+  <text x="688" y="517" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>MarkovGPTHead (r=256)</text>
+  <text x="688" y="534" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>ConfidenceHead (独立缓存)</text>
+
+  <!-- Tier 4: SharedLayerTopology & CrossLayerRuntime Invariants -->
+  <rect x="20" y="554" width="920" height="94" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+
+  <rect x="34" y="564" width="484" height="74" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="48" y="584" font-size="13" font-weight="700" fill="#0d5e58">SharedLayerTopology 连续区段嵌套细化链</text>
+  <text x="48" y="603" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>S_KV = S_index-K = {L2, L8, L14, L20} (4 PackedWkv)</text>
+  <text x="48" y="621" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>⊆ S_topk = {2, 8, 14, 20, 24, 28, 32, 36} (8 Indexer)</text>
+
+  <rect x="530" y="564" width="396" height="74" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="544" y="583" font-size="13" font-weight="700" fill="#1c2128">CrossLayerRuntime 六类单槽原地覆写</text>
+  <text x="544" y="600" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>shared_hidden · pre_rope_kv · topk_indices</text>
+  <text x="544" y="616" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>block_candidate_idxs · loaded_prefill_kv</text>
+  <text x="544" y="632" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>loaded_prefill_index_kv (无字典索引)</text>
+</svg>

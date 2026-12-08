@@ -4,7 +4,7 @@ date: 2026-12-08 12:05:00 +0800
 description: "剖析 DeepInfer 五层多硬件抽象、TileLang 与底层算子库分工、Ascend 950DT 系统优化、无失真 Profiling 闭环及 SM120 演进。"
 tags: [GPU, Inference, DeepInfer]
 math: true
-mermaid: true
+mermaid: false
 ---
 
 本篇是 DeepInfer（`deepseek-ai/deepinfer`，主线基线 `main` commit `68f0edb`，前瞻章节基于 `origin/nv-dev` commit `78f57c1`）六篇架构剖析系列的终章。在前五篇中，我们从[DeepInfer 源码解析 01：架构全景与 DeepSeek-V4.1-Flash 算法-系统协同](/blog/2026/12/08/deepinfer-01-overview-codesign/)出发，依次拆解了 Sparse MLA 与 YOCO 双层缓存、DSpark / DFlash 并行投机解码、零开销异步调度，以及上一篇[DeepInfer 源码解析 05：Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP](/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/)。
@@ -17,16 +17,7 @@ mermaid: true
 
 多芯片支持最常见的反模式，是在模型执行、调度与算子调用处散落平台判断。DeepInfer 将硬件差异收敛在五个自底向上的清晰分层中，使上层模型与引擎逻辑几乎只面向统一契约编程：
 
-```mermaid
-flowchart TB
-    L5["Layer 5: 底层重计算与通信库 (同包名替换: deep_gemm / deep_ep / flash_mla / deep_select / tile_kernels)"]
-    L4["Layer 4: 双后端算子与搬运分发 (tilelang_ops/ops.py + lazy.py, ShuffleOps IPC vs UDMA)"]
-    L3["Layer 3: 运行时语义桥接 (PlatformGPU / PlatformNPU, transfer_to_npu, libascendcl ctypes, patch_imports)"]
-    L2["Layer 2: 共存原生构建与惰性初始化 (deepinfer/_so/accel-arch/, lazy PLATFORM, BuildExtensionWithAsc)"]
-    L1["Layer 1: 零 Torch 硬件发现与拓扑绑定 (deep_cluster: procfs/sysfs/NVML vs davinci_manager/ubcore, CPU/SMT 切分)"]
-
-    L1 --> L2 --> L3 --> L4 --> L5
-```
+![DeepInfer 五层多硬件抽象与跨芯片算子生态全景，覆盖 NVIDIA SM100、Huawei Ascend 950DT 与 nv-dev SM120](/assets/posts/deepinfer/06-multi-hardware-stack.svg)
 
 ### 1.1 零 Torch 依赖的硬件发现与 CPU/SMT 切分
 
@@ -115,6 +106,8 @@ $$
 ## 4. 工业级 Profiling、Pareto 扫描与四级精度验证闭环
 
 高性能推理框架最隐蔽的陷阱是“测不准”与“静默精度回退”。DeepInfer 在 `examples/`、`csrc/graph_timer/`、`deepinfer/engine/profile_server.py`、`tests/models/` 与 `eval/` 中搭建了一套从微秒级核内计时到端到端大模型评测的闭环体系。
+
+![DeepInfer 无失真 Profiling 工具链与 L0–L4 四级精度性能回归验证闭环](/assets/posts/deepinfer/06-profiling-verification-loop.svg)
 
 ### 4.1 消除 Benchmark 失真的工程设计
 

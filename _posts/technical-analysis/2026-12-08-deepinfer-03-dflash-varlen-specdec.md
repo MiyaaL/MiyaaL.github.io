@@ -4,7 +4,7 @@ date: 2026-12-08 12:02:00 +0800
 description: "拆解 DeepInfer 中 DSpark/DFlash 并行块草稿、一阶低秩 Markov 修正、Confidence Head 与置信度驱动的变长验证机制，以及其在零开销调度下的 GPU 端 TileLang 实时排程实现。"
 tags: [LLM, Inference, DeepInfer]
 math: true
-mermaid: true
+mermaid: false
 ---
 
 在[上一篇](/blog/2026/12/08/deepinfer-02-sparse-mla-yoco-cache/)中，我们剖析了 DeepInfer 如何通过 Sparse MLA、C2 压缩与 YOCO Bounded Replay 压缩长上下文 KV 访存与预填充算力。然而在解码阶段，单靠降低每层访存仍无法突破每步仅产出一个 token 的串行上限；而传统自回归 MTP（Multi-Token Prediction）与固定长度投机验证，在高并发生产负载下依然存在显著的效率损失。
@@ -32,31 +32,7 @@ DeepInfer 采用算法—系统协同方案：**DSpark / DFlash 将草稿前向�
 
 在 DeepSeek-V4.1-Flash 配置中，主模型共 40 层（L0–L39，`hidden_size=5120`，`hc_mult=4`，`sliding_window=128`，384 个路由专家、每 token 激活 6 个），其后挂载 **3 层 DFlash 草稿层**（`num_nextn_predict_layers=3`，层号 L40–L42）。这 3 层全部为纯滑窗注意力（`compress_ratios` 末尾 3 项均为 `0`，无全局压缩 KV），MoE 规模也大幅轻量化（`dspark_n_routed_experts=128`、`dspark_num_experts_per_tok=3`），单次前向即可并行预测 `dspark_block_size=5` 个草稿 token（默认 `DEEPINFER_USE_NEXTN_DECODE=5`）。
 
-```mermaid
-flowchart LR
-    subgraph MainGraph["Main Model CUDA Graph (Step N)"]
-        L37["L37-39 attn_norm_forward"] --> Store["dflash_input_store (FP32 mean over 4 HC streams)"]
-        Store --> Proj["projection + projection_norm + main_kv_proj"]
-        Proj --> MainCache["DFlash.update_main_cache → SWA Ring Cache"]
-    end
-
-    subgraph SampleVerify["TargetSampling CUDA Graph"]
-        Verify["Rejection Sampling + finalize_sampling"] --> VC["VerifiedContext (golden_tokens, last_valid_offset, emitted_stop_token)"]
-    end
-
-    subgraph DFlashGraph["DFlash CUDA Graph (Fixed Stride B=5)"]
-        Init["[golden, noise, noise, noise, noise] Embedding"] --> Layers["3x DFlashDecoderLayer (Bidirectional Block + SWA)"]
-        Meta["get_fused_dflash_get_input → dflash_kv_index"] --> Layers
-        Layers --> Logits["post_norm + lm_head (all 5 positions once)"]
-        Logits --> Loop["5-step Markov W1/W2 + ConfidenceHead + fused_sample"]
-        Loop --> Pool["store_mtp_info → MTPInfoPool + MappedHost"]
-    end
-
-    MainGraph --> SampleVerify
-    VC --> Init
-    VC --> Meta
-    MainCache --> Layers
-```
+![DSpark / DFlash 并行块草稿与状态闭环架构：主模型 CUDA Graph 在 L37–L39 执行 dflash_input_store 与 update_main_cache 写入 SWA 环形缓存，TargetSampling 拒绝采样输出 VerifiedContext，DFlashCudaGraphRunner 在固定步幅 B=5 下完成 3 层轻量 SWA MoE、秩 256 Markov 修正、ConfidenceHead 与 store_mtp_info_tl 双端写回](/assets/posts/deepinfer/03-dflash-parallel-drafting.svg)
 
 ### 2.1 目标层特征捕获与主图内 `update_main_cache`
 
@@ -224,30 +200,7 @@ DeepInfer 将决策一分为二，彻底消除了同步等待：
 1. **CPU 侧仅锁总预算 `best_bsz`**：`MTPVarlen::schedule` 利用主机已有、仅滞后一轮的第 $N-2$ 轮 `accept_rates`（`schedule_cnt == process_cnt + 1`）确定最优图档位与总查询数 `total_q`。
 2. **GPU 侧用最新置信度重写 `seqlens_q`**：在启动 `execute_main_model(N)` 前，`Worker._correct_seqlens_qk`（`worker/worker.py`）若检测到当前批次与上一步存在交集且上一步为 Decode，则先异步 H2D 拷贝 `remap`、`seqlens_q`、`seqlens_k`，紧接着在 GPU 默认流上发射 `compute_seqlens_q_by_confidence_rates`，直接读取**驻留显存的第 $N-1$ 轮 `prev.sampler_output.confidence_rates_gpu`**，就地更新设备端 `seqlens_q` 与 `cu_seqlens_q`，同时经 `MappedHostMemoryTensor` 将结果写回锁页主机缓冲 `seqlens_q_cpu` 并记录 `ready_evt`；随后在同一流上执行 `compute_seqlens_k_zos` 修正 `seqlens_k`。
 
-```mermaid
-sequenceDiagram
-    participant CPU as CPU Engine / Worker
-    participant GPU as GPU Default Stream
-    participant HostMem as Pinned Host Memory
-
-    Note over CPU,GPU: Step N-1 in-flight on GPU (ZOS Deferred Post-Process)
-    GPU->>GPU: Main Forward(N-1) + DFlash.update_main_cache
-    GPU->>GPU: TargetSampling(N-1) → VerifiedContext
-    GPU->>GPU: DFlash(N-1) → confidence_rates_gpu + store_mtp_info
-    GPU-->>HostMem: store_mtp_info writes token_ids_cpu, confidence_cpu
-
-    Note over CPU: CPU schedules Step N using N-2 accept_rates
-    CPU->>CPU: schedule(N) → lock total_q (best_bsz) + graph bucket
-    CPU->>GPU: Launch compute_seqlens_q_by_confidence_rates(N)
-    GPU->>GPU: Phase 1-3 reads N-1 confidence_rates_gpu → seqlens_q, cu_seqlens_q
-    GPU-->>HostMem: Phase 3 writes seqlens_q_cpu via MappedHostMemoryTensor
-    CPU->>GPU: Record ready_evt + Launch compute_seqlens_k_zos + Main Forward(N)
-
-    Note over CPU,GPU: Overlap window: CPU post-processes N-1 while GPU runs Main(N)
-    CPU->>HostMem: Sync sample_end_evt(N-1) + post_process(N-1)
-    CPU->>HostMem: Sync ready_evt (already done) + update_metadata_for_sampling_zos
-    CPU->>GPU: Launch TargetSampling(N) + DFlash(N)
-```
+![零开销调度（ZOS）与 GPU 端变长验证排程时序：CPU 使用第 N-2 轮 accept_rates 锁定 best_bsz 总预算并零同步发射前向，GPU 默认流运行三阶段 TileLang 内核 compute_seqlens_q_by_confidence_rates_tl 消费第 N-1 轮显存置信度并经 MappedHostMemoryTensor 写回 seqlens_q_cpu 与记录 ready_evt，在 Main Forward(N) 期间与 CPU 的 post_process(N-1) 和元数据刷新零阻塞重叠](/assets/posts/deepinfer/03-zos-varlen-timeline.svg)
 
 这一流水线的零阻塞关键在于事件交错：`Main Forward(N)` 直接在 GPU 端消费新鲜的 `seqlens_q` / `cu_seqlens_q`，**发射前向全程零同步**；在 GPU 执行主模型前向的几毫秒内，CPU 并行完成 `post_process(N-1)`；待进入 `execute_sample(N)` 前同步 `ready_evt` 时，变长排程内核早已完成，CPU 零等待读取 `seqlens_q_cpu` 并调用 `scheduler_outputs.update_metadata_for_sampling_zos`（`csrc/engine/zos.cpp`）刷新逐请求采样元数据与 `mtp_info_read_slot`。
 

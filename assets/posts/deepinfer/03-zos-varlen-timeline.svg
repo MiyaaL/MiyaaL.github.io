@@ -1,0 +1,231 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="648" viewBox="0 0 960 648" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">零开销调度（ZOS）与 GPU 端变长验证排程时序</title>
+  <desc id="d">DeepInfer 两步异步 ZOS 与 GPU 变长验证排程时间轴：CPU 使用第 N-2 轮 accept_rates 锁定总预算 best_bsz 与 CUDA Graph 档位后非阻塞发射第 N 步前向；GPU 默认流紧接 DFlash(N-1) 启动三阶段 TileLang 内核 compute_seqlens_q_by_confidence_rates_tl，直接消费显存中的第 N-1 轮置信度完成 Remap 与累乘、无排序并行 Rank Top-K、分块前缀和并经 MappedHostMemoryTensor 零拷贝写回 seqlens_q_cpu 及记录 ready_evt；在 GPU 运行 Main Forward(N) 期间，CPU 零阻塞重叠执行 post_process(N-1) 与 update_metadata_for_sampling_zos。</desc>
+  <defs>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1.2 L9 5 L0 8.8 Z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1.2 L9 5 L0 8.8 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1.2 L9 5 L0 8.8 Z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1.2 L9 5 L0 8.8 Z" fill="#a15c07"/>
+    </marker>
+  </defs>
+
+  <!-- Root Canvas -->
+  <rect width="960" height="648" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="20" y="28" font-size="15" font-weight="700" fill="#1c2128">零开销调度（ZOS）与 GPU 端变长验证排程时序</text>
+  <text x="20" y="48" font-size="12" fill="#59636e">CPU 用 N-2 锁总预算 (best_bsz) · GPU 用 N-1 实时排程并 UVA 写回 · Main Forward(N) 与后处理零阻塞重叠</text>
+
+  <!-- Legend -->
+  <rect x="490" y="16" width="10" height="10" rx="2" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="505" y="25" font-size="11.5" fill="#59636e">CPU / UVA</text>
+  <rect x="576" y="16" width="10" height="10" rx="2" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="591" y="25" font-size="11.5" fill="#59636e">GPU 主模型</text>
+  <rect x="668" y="16" width="10" height="10" rx="2" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="683" y="25" font-size="11.5" fill="#59636e">验证 / 重叠</text>
+  <rect x="758" y="16" width="10" height="10" rx="2" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="773" y="25" font-size="11.5" fill="#59636e">DFlash / 排程</text>
+  <rect x="862" y="16" width="10" height="10" rx="2" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="877" y="25" font-size="11.5" fill="#59636e">Stop 归零</text>
+
+  <line x1="20" y1="60" x2="940" y2="60" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- Top Section: Swimlane Timeline -->
+  <rect x="20" y="70" width="920" height="332" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="88" font-size="11.5" font-weight="700" fill="#1c2128">1 · 两步异步 ZOS 流水线时序（时间轴 t →）</text>
+
+  <!-- Overlap Window Highlight Frame -->
+  <rect x="484" y="100" width="356" height="294" rx="8" fill="none" stroke="#0f766e" stroke-width="1.3" stroke-dasharray="5,4"/>
+  <rect x="466" y="74" width="390" height="20" rx="10" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="661" y="88" text-anchor="middle" font-size="11" font-weight="700" fill="#0d5e58">重叠窗口：GPU Main(N) ‖ CPU 后处理(N-1) + 刷新元数据</text>
+
+  <!-- Lane Dividers -->
+  <line x1="116" y1="194" x2="934" y2="194" stroke="#dfe3e8" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="116" y1="291" x2="934" y2="291" stroke="#dfe3e8" stroke-width="1" stroke-dasharray="3,3"/>
+
+  <!-- Lane Headers -->
+  <rect x="26" y="106" width="86" height="80" rx="6" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="69" y="133" text-anchor="middle" font-size="13" font-weight="700" fill="#854b05">CPU</text>
+  <text x="69" y="151" text-anchor="middle" font-size="11.5" fill="#854b05">Engine /</text>
+  <text x="69" y="168" text-anchor="middle" font-size="11.5" fill="#854b05">Worker</text>
+
+  <rect x="26" y="204" width="86" height="72" rx="6" fill="#ffffff" stroke="#a15c07" stroke-width="1"/>
+  <text x="69" y="229" text-anchor="middle" font-size="13" font-weight="700" fill="#854b05">Pinned</text>
+  <text x="69" y="247" text-anchor="middle" font-size="11.5" fill="#854b05">Host Mem</text>
+  <text x="69" y="264" text-anchor="middle" font-size="11.5" fill="#59636e">(UVA)</text>
+
+  <rect x="26" y="302" width="86" height="86" rx="6" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="69" y="332" text-anchor="middle" font-size="13" font-weight="700" fill="#1b4b8a">GPU</text>
+  <text x="69" y="350" text-anchor="middle" font-size="11.5" fill="#1b4b8a">Default</text>
+  <text x="69" y="367" text-anchor="middle" font-size="11.5" fill="#1b4b8a">Stream</text>
+
+  <!-- LANE 1: CPU Engine / Worker -->
+  <rect x="118" y="106" width="166" height="80" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="132" y="125" font-size="13" font-weight="700" fill="#854b05">schedule(N)</text>
+  <text x="132" y="143" font-size="11.5" fill="#1c2128">用 N-2 accept_rates</text>
+  <text x="132" y="160" font-size="11.5" fill="#59636e">锁 best_bsz + 图档位</text>
+  <text x="132" y="177" font-size="11" fill="#854b05">无偏预算 · 滞后一轮</text>
+
+  <path d="M284 146 H295" fill="none" stroke="#a15c07" stroke-width="1.5" marker-end="url(#arr-amber)"/>
+
+  <rect x="298" y="106" width="168" height="80" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="312" y="125" font-size="13" font-weight="700" fill="#854b05">非阻塞发射 N 步</text>
+  <text x="312" y="143" font-size="11.5" fill="#1c2128">异步 H2D remap/seq</text>
+  <text x="312" y="160" font-size="11.5" fill="#59636e">发射 varlen 排程内核</text>
+  <text x="312" y="177" font-size="11.5" fill="#0d5e58">发 Main(N) · 零同步</text>
+
+  <rect x="490" y="106" width="168" height="80" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="504" y="125" font-size="13" font-weight="700" fill="#854b05">post_process(N-1)</text>
+  <text x="504" y="143" font-size="11.5" fill="#1c2128">等 sample_end_evt</text>
+  <text x="504" y="160" font-size="11.5" fill="#59636e">读 token/conf_cpu</text>
+  <text x="504" y="177" font-size="11.5" fill="#59636e">更新滑窗漂移估计</text>
+
+  <path d="M658 146 H669" fill="none" stroke="#a15c07" stroke-width="1.5" marker-end="url(#arr-amber)"/>
+
+  <rect x="672" y="106" width="162" height="80" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="686" y="125" font-size="13" font-weight="700" fill="#854b05">update_metadata</text>
+  <text x="686" y="143" font-size="11.5" fill="#0d5e58">等 ready_evt 零等待</text>
+  <text x="686" y="160" font-size="11.5" fill="#59636e">读 seqlens_q_cpu</text>
+  <text x="686" y="177" font-size="11.5" fill="#59636e">刷新 ZOS 采样槽位</text>
+
+  <path d="M834 146 H843" fill="none" stroke="#a15c07" stroke-width="1.5" marker-end="url(#arr-amber)"/>
+
+  <rect x="846" y="106" width="86" height="80" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="889" y="130" text-anchor="middle" font-size="13" font-weight="700" fill="#854b05">发射 N</text>
+  <text x="889" y="150" text-anchor="middle" font-size="11.5" fill="#1c2128">Sample</text>
+  <text x="889" y="168" text-anchor="middle" font-size="11.5" fill="#59636e">+DFlash</text>
+
+  <!-- LANE 2: Pinned Host Memory (UVA) -->
+  <rect x="118" y="216" width="262" height="48" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="132" y="236" font-size="11.5" fill="#59636e">Step N-1 在 GPU 异步飞行中</text>
+  <text x="132" y="254" font-size="11.5" fill="#59636e">发射 Main(N) 全程不等待主机写回</text>
+
+  <rect x="490" y="204" width="168" height="72" rx="7" fill="#ffffff" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="504" y="223" font-size="13" font-weight="700" fill="#854b05">N-1 锁页结果</text>
+  <text x="504" y="242" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>token / conf_cpu</text>
+  <text x="504" y="260" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>sample_end_evt</text>
+
+  <rect x="672" y="204" width="162" height="72" rx="7" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="686" y="223" font-size="13" font-weight="700" fill="#0d5e58">MappedHost (UVA)</text>
+  <text x="686" y="242" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>seqlens_q_cpu</text>
+  <text x="686" y="260" font-size="11.5" fill="#0d5e58">ready_evt (已完成)</text>
+
+  <!-- LANE 3: GPU Default Stream -->
+  <rect x="118" y="302" width="102" height="86" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="169" y="326" text-anchor="middle" font-size="13" font-weight="700" fill="#1b4b8a">Main(N-1)</text>
+  <text x="169" y="347" text-anchor="middle" font-size="11.5" fill="#59636e">+ update</text>
+  <text x="169" y="365" text-anchor="middle" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>main_cache</text>
+
+  <path d="M220 345 H228" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <rect x="230" y="302" width="108" height="86" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="284" y="326" text-anchor="middle" font-size="13" font-weight="700" fill="#0d5e58">采样(N-1)</text>
+  <text x="284" y="347" text-anchor="middle" font-size="11.5" fill="#59636e">拒绝采样</text>
+  <text x="284" y="365" text-anchor="middle" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>VerifiedCtx</text>
+
+  <path d="M338 345 H344" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+
+  <rect x="346" y="302" width="124" height="86" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="408" y="326" text-anchor="middle" font-size="13" font-weight="700" fill="#5638a3">DFlash(N-1)</text>
+  <text x="408" y="347" text-anchor="middle" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>conf_gpu(N-1)</text>
+  <text x="408" y="365" text-anchor="middle" font-size="11" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>store_mtp_info</text>
+
+  <path d="M470 345 H487" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <rect x="490" y="302" width="144" height="86" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.4"/>
+  <text x="562" y="323" text-anchor="middle" font-size="13" font-weight="700" fill="#5638a3">varlen 排程(N)</text>
+  <text x="562" y="342" text-anchor="middle" font-size="11.5" fill="#1c2128">3 阶段读 N-1</text>
+  <text x="562" y="360" text-anchor="middle" font-size="11.5" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>seqlens_q / cu_q</text>
+  <text x="562" y="377" text-anchor="middle" font-size="11" fill="#0d5e58">记录 ready_evt</text>
+
+  <path d="M634 345 H643" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <rect x="646" y="302" width="188" height="86" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="740" y="323" text-anchor="middle" font-size="13" font-weight="700" fill="#1b4b8a">Main Forward(N)</text>
+  <text x="740" y="342" text-anchor="middle" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>+ seqlens_k_zos</text>
+  <text x="740" y="360" text-anchor="middle" font-size="11.5" fill="#59636e">消费新鲜 seqlens_q</text>
+  <text x="740" y="377" text-anchor="middle" font-size="11" fill="#1b4b8a">耗时数 ms · 掩盖后处理</text>
+
+  <path d="M834 345 H843" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <rect x="846" y="302" width="86" height="86" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="889" y="326" text-anchor="middle" font-size="13" font-weight="700" fill="#0d5e58">N 采样</text>
+  <text x="889" y="347" text-anchor="middle" font-size="11.5" fill="#59636e">Target +</text>
+  <text x="889" y="365" text-anchor="middle" font-size="11.5" fill="#59636e">DFlash</text>
+
+  <!-- Cross-lane connectors -->
+  <!-- G3 (DFlash N-1) -> B1 (N-1 pinned host) UVA write -->
+  <path d="M408 302 V240 H487" fill="none" stroke="#a15c07" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr-amber)"/>
+
+  <!-- Clean bridge gap where C2->G4 launch line crosses G3->B1 -->
+  <line x1="478" y1="234" x2="478" y2="246" stroke="#f6f8fa" stroke-width="6"/>
+
+  <!-- C2 (Async Launch) -> G4 (varlen kernel) -->
+  <path d="M452 186 V195 H478 V291 H524 V299" fill="none" stroke="#a15c07" stroke-width="1.5" marker-end="url(#arr-amber)"/>
+
+  <!-- B1 -> C3 (post_process N-1) -->
+  <path d="M574 204 V189" fill="none" stroke="#a15c07" stroke-width="1.6" marker-end="url(#arr-amber)"/>
+
+  <!-- G4 (Phase 3) -> B2 (MappedHost seqlens_q_cpu) UVA write -->
+  <path d="M598 302 V285 H753 V279" fill="none" stroke="#0f766e" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr-teal)"/>
+
+  <!-- B2 -> C4 (update_metadata) -->
+  <path d="M753 204 V189" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+
+  <!-- C5 -> G6 (Launch Sample N) -->
+  <path d="M889 186 V299" fill="none" stroke="#a15c07" stroke-width="1.6" marker-end="url(#arr-amber)"/>
+
+  <!-- Zoom connector from G4 to Bottom Panel -->
+  <path d="M562 388 V425" fill="none" stroke="#6d4bc4" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#arr-purple)"/>
+  <rect x="500" y="400" width="124" height="20" rx="10" fill="#ffffff" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="562" y="414" text-anchor="middle" font-size="11" font-weight="600" fill="#5638a3">三阶段内核展开</text>
+
+  <!-- Bottom Section: 3-Phase TileLang Kernel Breakdown -->
+  <rect x="20" y="428" width="920" height="208" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="447" font-size="11.5" font-weight="700" fill="#5638a3">2 · GPU 端三阶段 TileLang 排程内核 · compute_seqlens_q_by_confidence_rates_tl (配 T.pdl_sync() 重叠)</text>
+
+  <!-- Phase 1 Card -->
+  <rect x="34" y="458" width="278" height="166" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="48" y="478" font-size="13" font-weight="700" fill="#5638a3">Phase 1 · 融合 Remap 与累乘</text>
+  <text x="48" y="497" font-size="11.5" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>n_seq CTAs · 128 threads</text>
+  <text x="48" y="516" font-size="11.5" fill="#1c2128">读 prev_idx = remap[pid]</text>
+  <text x="48" y="534" font-size="11.5" fill="#59636e">新请求 (prev_idx == -1) 置 0.0</text>
+  <text x="48" y="552" font-size="11.5" fill="#59636e">5 步前缀累乘 → cum_rates[pid, j]</text>
+  <rect x="46" y="566" width="254" height="44" rx="6" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="60" y="584" font-size="11" font-weight="700" fill="#911c13">Stop-Token 已结束请求自然为 0.0</text>
+  <text x="60" y="600" font-size="11" fill="#911c13">不占验证预算 · 无需 CPU 提前回收</text>
+
+  <!-- Arrow P1 -> P2 -->
+  <path d="M312 541 H338" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <!-- Phase 2 Card -->
+  <rect x="341" y="458" width="278" height="166" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="355" y="478" font-size="13" font-weight="700" fill="#1b4b8a">Phase 2 · 无排序并行 Rank Top-K</text>
+  <text x="355" y="497" font-size="11.5" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>n_seq CTAs · 128 thr · L1/L2 常驻</text>
+  <text x="355" y="516" font-size="11.5" fill="#1c2128">寄存器 my_rates + alloc_reducer</text>
+  <text x="355" y="534" font-size="11.5" fill="#59636e">并行扫 N×5 候选统计严格胜出数:</text>
+  <text x="355" y="553" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>other &gt; my || (tie &amp;&amp; idx &lt; my)</text>
+  <text x="355" y="572" font-size="11.5" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>seqlens_q = 1 + #(rank &lt; Q - N)</text>
+  <text x="355" y="594" font-size="11.5" fill="#0d5e58">与 CPU stable argsort 逐位等价</text>
+
+  <!-- Arrow P2 -> P3 -->
+  <path d="M619 541 H645" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <!-- Phase 3 Card -->
+  <rect x="648" y="458" width="278" height="166" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="662" y="478" font-size="13" font-weight="700" fill="#0d5e58">Phase 3 · 前缀和与 UVA 双写</text>
+  <text x="662" y="497" font-size="11.5" fill="#0d5e58" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>1 CTA · 256 thr · SMEM 锁定 1 KiB</text>
+  <text x="662" y="516" font-size="11.5" fill="#1c2128">块宽 256 扫活跃序列 + padding(1)</text>
+  <text x="662" y="534" font-size="11.5" fill="#59636e">T.cumsum + running → cu_seqlens_q</text>
+  <text x="662" y="552" font-size="11.5" fill="#59636e">载入 vals 时顺手直写锁页主机:</text>
+  <rect x="660" y="566" width="254" height="44" rx="6" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="674" y="584" font-size="11" font-weight="700" fill="#854b05">MappedHost → seqlens_q_cpu[idx]</text>
+  <text x="674" y="600" font-size="11" fill="#854b05">Ascend 950DT 同源 (≤32 KiB UB)</text>
+</svg>
