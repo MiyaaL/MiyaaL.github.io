@@ -1,5 +1,5 @@
 ---
-title: "零开销调度、三层图捕获与定点数确定性采样：DeepInfer 的极致运行时设计"
+title: "DeepInfer 源码解析 04：零开销调度、三层图捕获与确定性采样"
 date: 2026-12-08 12:03:00 +0800
 description: "剖析 DeepInfer 如何通过统一零开销调度、三层共享池图捕获与 MappedHostMemoryTensor、定点数二叉树耦合拒绝采样及异步结构化输出，消除主机侧气泡并保证批不变确定性。"
 tags: [LLM, Inference, DeepInfer]
@@ -245,4 +245,4 @@ $$
 
 DeepInfer 的极致运行时把四套看似独立的技术拧成了一根绳：**统一 ZOS** 以四阶段异步流水和 GPU 就地元数据修正消除了主机气泡；**三层共享池图捕获与 `MappedHostMemoryTensor`** 让主模型、目标验证与 DFlash 草稿在同一显存池上无拷贝连续回放；**`DEEPINFER_BATCH_INVARIANT` 与定点数二叉树耦合拒绝采样** 在不牺牲吞吐的前提下守住了比特级确定性；**NUMA 隔离、可回滚的条件 Bitmask** 则让结构化输出平滑嵌入了投机与图执行体系。
 
-至此，单引擎实例的内部架构已全部展开。下一篇[第五篇：Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP](/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/)将把视角放大到多机多卡，拆解 DeepInfer 如何在大规模专家并行与长上下文并行下压榨集群互联带宽。
+至此，单引擎实例的内部架构已全部展开。下一篇[DeepInfer 源码解析 05：Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP](/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/)将把视角放大到多机多卡，拆解 DeepInfer 如何在大规模专家并行与长上下文并行下压榨集群互联带宽。

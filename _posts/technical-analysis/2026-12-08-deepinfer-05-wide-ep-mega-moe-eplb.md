@@ -1,5 +1,5 @@
 ---
-title: "Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP：DeepInfer 的超节点并行与均衡工程"
+title: "DeepInfer 源码解析 05：Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP"
 date: 2026-12-08 12:04:00 +0800
 description: "拆解 DeepInfer 面向超节点的去 TP 并行拓扑、Mega-MoE 与 DeepEP-V2 双后端、全设备在线 EPLB 与 UDMA 换权，以及 Zigzag Mirror-CP 与 C2/YOCO 的协同设计。"
 tags: [LLM, Inference, DeepInfer]
@@ -256,5 +256,5 @@ DeepInfer 的超节点并行与均衡体系贯穿一条一致的工程主线：*
 
 文中已多处触及 SM100 GPU 与 Ascend 950DT NPU 在对称显存、UDMA 链路与算子实现上的差异。系列终章将系统拆解 DeepInfer 的多硬件后端抽象、TileLang 算子生态与性能剖析体系：
 
-- 上一篇：[异步调度、CUDA Graph 与批不变确定性](/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)
-- 下一篇：[多硬件抽象、TileLang 算子生态与 Profiling 体系](/blog/2026/12/08/deepinfer-06-multi-hardware-tilelang-profiling/)
+- 上一篇：[DeepInfer 源码解析 04：零开销调度、三层图捕获与确定性采样](/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)
+- 下一篇：[DeepInfer 源码解析 06：多硬件抽象、TileLang 算子生态与 Profiling 体系](/blog/2026/12/08/deepinfer-06-multi-hardware-tilelang-profiling/)

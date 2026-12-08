@@ -1,5 +1,5 @@
 ---
-title: "DSpark / DFlash 与置信度变长验证：DeepInfer 的并行投机解码与 GPU 端调度"
+title: "DeepInfer 源码解析 03：DSpark / DFlash 并行投机解码与变长验证"
 date: 2026-12-08 12:02:00 +0800
 description: "拆解 DeepInfer 中 DSpark/DFlash 并行块草稿、一阶低秩 Markov 修正、Confidence Head 与置信度驱动的变长验证机制，以及其在零开销调度下的 GPU 端 TileLang 实时排程实现。"
 tags: [LLM, Inference, DeepInfer]
@@ -279,4 +279,4 @@ Ascend 950DT 后端（`tilelang_ops/asc/schedule_mtp_varlen.py`）以同一 Tile
 - **调度与建模层**：利用累乘置信度单调性支撑贪心前缀最优，结合 `DecodePerfCache` 与两级中位数滑窗在线追踪漂移，在 EP64 / DP64 生产并发点（60–96 reqs/rank）实现 +5.4% 至 +11.0% 的吞吐增益；
 - **运行时耦合层**：将变长排程拆为“CPU 用 $N-2$ 轮锁总预算 + GPU 三阶段 TileLang 内核用 $N-1$ 轮实时排程并零拷贝写回”，在不破坏 ZOS 无气泡流水的前提下完整兑现变长验证收益。
 
-在[下一篇](/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)中，我们将深入支撑这套投机解码流水线的底层运行时：统一 Prefill + Decode 零开销调度、三层共享池图捕获、`MappedHostMemoryTensor` 以及定点数确定性拒绝采样。
+在[DeepInfer 源码解析 04：零开销调度、三层图捕获与确定性采样](/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)中，我们将深入支撑这套投机解码流水线的底层运行时：统一 Prefill + Decode 零开销调度、三层共享池图捕获、`MappedHostMemoryTensor` 以及定点数确定性拒绝采样。
