@@ -38,8 +38,8 @@
   --moon-outer-glow: rgba(198, 220, 246, 0.36);
   --moon-inner-glow: rgba(255, 249, 220, 0.34);
   --moon-edge-glow: rgba(236, 242, 248, 0.52);
-  --content-width: 1040px;
-  --reading-width: 760px;
+  --content-width: 1200px;
+  --reading-width: 840px;
   --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", "PingFang SC",
@@ -129,7 +129,7 @@ body {
   transition: opacity 140ms ease;
 }
 
-@media (min-width: 1400px) {
+@media (min-width: 1560px) {
   :root[data-theme="dark"] .moon {
     display: block;
   }
