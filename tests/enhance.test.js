@@ -174,10 +174,13 @@ test("the contents rail itself is the sticky element", () => {
   assert.match(rule(".post-toc"), /max-height:\s*calc\(100vh - \d+px\)/);
   assert.match(rule(".post-toc"), /overflow-y:\s*auto/);
   assert.doesNotMatch(css, /\.post-toc-panel\s*\{[^}]*position:\s*sticky/);
-  const narrow = css.slice(css.indexOf("@media (max-width: 1080px)"));
+  const narrowStart = css.indexOf("@media (max-width: 1160px)");
+  assert.notStrictEqual(narrowStart, -1, "narrow TOC media query exists");
+  const narrow = css.slice(narrowStart);
   assert.doesNotMatch(narrow.slice(0, narrow.indexOf("@media (max-width: 620px)")), /position:\s*static/,
     "it keeps following on narrow screens");
   const script = read("assets/js/post-toc.js");
+  assert.match(script, /max-width:\s*1160px/, "TOC script matches the narrow CSS breakpoint");
   assert.match(script, /function revealActive/);
   assert.doesNotMatch(script, /scrollIntoView/, "revealing the entry must never scroll the page itself");
 });
