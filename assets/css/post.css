@@ -694,7 +694,7 @@
   width: min(calc(100% - 40px), var(--content-width));
   max-width: none;
   grid-template-columns: minmax(0, var(--reading-width)) minmax(260px, 1fr);
-  gap: 48px;
+  gap: 80px;
   align-items: start;
 }
 
