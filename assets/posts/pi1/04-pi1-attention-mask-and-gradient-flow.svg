@@ -1,0 +1,234 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="630" viewBox="0 0 960 630" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">π₁ MoT 三专家分块注意力掩码、反向梯度流与生成专家 Block 内部解剖</title>
+  <desc id="d">左侧以 7×7 分块矩阵展示 π₁ 三专家 MoT 前向注意力可见性与反向梯度回传边界：固定前缀、1Hz 滑动视觉窗口、任务/运动推理与训练期离散动作位于 8B VLM 主干内自由传递梯度；生成专家（连续动作块 a 与训练期未来视频 latent v）及价值专家（V/Q）通过 stop_gradient 隔离边界读取主干 KV Cache；生成专家内部施加非对称掩码，允许视频 latent 关注动作嵌入（训练期向动作表征回传动力学梯度），但禁止动作关注视频 latent，从而保证推理零视频开销。右侧解剖生成专家单层 Transformer Block 内部张量流：异构噪声时间步经共享时间投影与每层零初始化偏移注入 adaRMSNorm，联合主干 KV 与共享时间原点 mRoPE + per-view 嵌入执行分块自注意力，再经 SwiGLU FFN 分别输出动作与视频速度场。</desc>
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#a15c07"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <rect width="960" height="630" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="28" font-size="15.5" font-weight="700" fill="#1c2128">π₁ MoT 分块注意力掩码、梯度隔离矩阵与生成专家 Block 内部解剖</text>
+  <text x="24" y="48" font-size="12" fill="#59636e">左：7 组 Token 的可见性与 stop_gradient（KI）边界（行 = Query，列 = Key/Value） · 右：异构噪声生成专家单层内部计算流</text>
+  <line x1="20" y1="62" x2="940" y2="62" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- LEFT PANEL: 7x7 Blockwise Attention & Gradient Matrix (x=20..496, y=74..566) -->
+  <rect x="20" y="74" width="474" height="492" rx="8" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="96" font-size="13" font-weight="700" fill="#1c2128">A. MoT 三专家分块注意力与梯度边界（Query → Key）</text>
+
+  <!-- Matrix legend pills -->
+  <rect x="34" y="106" width="104" height="20" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="86" y="120" font-size="10" font-weight="600" fill="#1b4b8a" text-anchor="middle">主干内 (含梯度)</text>
+
+  <rect x="144" y="106" width="112" height="20" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="200" y="120" font-size="10" font-weight="600" fill="#854b05" text-anchor="middle">读 KV (sg 断梯)</text>
+
+  <rect x="262" y="106" width="106" height="20" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="315" y="120" font-size="10" font-weight="600" fill="#0d5e58" text-anchor="middle">专家内 (含梯度)</text>
+
+  <rect x="374" y="106" width="106" height="20" rx="4" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="427" y="120" font-size="10" font-weight="600" fill="#911c13" text-anchor="middle">非对称禁看 (✕)</text>
+
+  <!-- Column headers (7 cols: x_start=124, col_w=50 => 124..474) -->
+  <!-- Cols: 0=Prefix, 1=VisSWA, 2=Reason, 3=DiscA*, 4=Act a, 5=Vid v*, 6=Val* -->
+  <text x="149" y="148" font-size="10" font-weight="700" fill="#1b4b8a" text-anchor="middle">Prefix</text>
+  <text x="199" y="148" font-size="10" font-weight="700" fill="#1b4b8a" text-anchor="middle">SWA视</text>
+  <text x="249" y="148" font-size="10" font-weight="700" fill="#1b4b8a" text-anchor="middle">推理l'</text>
+  <text x="299" y="148" font-size="10" font-weight="700" fill="#5638a3" text-anchor="middle">离散a*</text>
+  <text x="349" y="148" font-size="10" font-weight="700" fill="#0d5e58" text-anchor="middle">动作a</text>
+  <text x="399" y="148" font-size="10" font-weight="700" fill="#5638a3" text-anchor="middle">视频v*</text>
+  <text x="449" y="148" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">价值*</text>
+
+  <!-- Group brackets on top of cols -->
+  <text x="224" y="162" font-size="9.5" font-weight="600" fill="#1b4b8a" text-anchor="middle">←── 8B VLM 主干 KV ──→</text>
+  <text x="374" y="162" font-size="9.5" font-weight="600" fill="#0d5e58" text-anchor="middle">← 生成专家 →</text>
+  <text x="449" y="162" font-size="9.5" font-weight="600" fill="#854b05" text-anchor="middle">价值</text>
+
+  <!-- Row labels (7 rows: y_start=170, row_h=44 => 170..478) -->
+  <text x="116" y="196" font-size="10.5" font-weight="700" fill="#1b4b8a" text-anchor="end">1. 固定前缀</text>
+  <text x="116" y="240" font-size="10.5" font-weight="700" fill="#1b4b8a" text-anchor="end">2. SWA 视觉</text>
+  <text x="116" y="284" font-size="10.5" font-weight="700" fill="#1b4b8a" text-anchor="end">3. 推理文本 l'</text>
+  <text x="116" y="328" font-size="10.5" font-weight="700" fill="#5638a3" text-anchor="end">4. 离散动作*</text>
+  <text x="116" y="372" font-size="10.5" font-weight="700" fill="#0d5e58" text-anchor="end">5. 流动作 a</text>
+  <text x="116" y="416" font-size="10.5" font-weight="700" fill="#5638a3" text-anchor="end">6. 流视频 v*</text>
+  <text x="116" y="460" font-size="10.5" font-weight="700" fill="#854b05" text-anchor="end">7. 价值 V/Q*</text>
+
+  <!-- Matrix Cells (col x = 124 + c*50, row y = 170 + r*44, cell 46x40 with 2px inset) -->
+  <!-- Row 0 (Prefix): c0=causal/bidir, rest masked -->
+  <rect x="126" y="172" width="46" height="40" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="149" y="196" font-size="9" font-weight="700" fill="#1b4b8a" text-anchor="middle">双向/因果</text>
+  <rect x="176" y="172" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="226" y="172" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="276" y="172" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="326" y="172" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="376" y="172" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="426" y="172" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+
+  <!-- Row 1 (Vis SWA): c0=pinned, c1=SWA window -->
+  <rect x="126" y="216" width="46" height="40" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="149" y="240" font-size="10" font-weight="600" fill="#1b4b8a" text-anchor="middle">常驻</text>
+  <rect x="176" y="216" width="46" height="40" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="199" y="240" font-size="10" font-weight="700" fill="#1b4b8a" text-anchor="middle">近6帧</text>
+  <rect x="226" y="216" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="276" y="216" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="326" y="216" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="376" y="216" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="426" y="216" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+
+  <!-- Row 2 (Reasoning l'): c0, c1, c2=causal -->
+  <rect x="126" y="260" width="46" height="40" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="149" y="284" font-size="11" fill="#1b4b8a" text-anchor="middle">✓</text>
+  <rect x="176" y="260" width="46" height="40" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="199" y="284" font-size="11" fill="#1b4b8a" text-anchor="middle">✓</text>
+  <rect x="226" y="260" width="46" height="40" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="249" y="284" font-size="10" font-weight="700" fill="#1b4b8a" text-anchor="middle">AR 因果</text>
+  <rect x="276" y="260" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="326" y="260" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="376" y="260" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="426" y="260" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+
+  <!-- Row 3 (Disc Action*): c0, c1, c2, c3=AR causal (train only, grads flow into VLM!) -->
+  <rect x="126" y="304" width="46" height="40" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="149" y="328" font-size="11" fill="#1b4b8a" text-anchor="middle">✓</text>
+  <rect x="176" y="304" width="46" height="40" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="199" y="328" font-size="11" fill="#1b4b8a" text-anchor="middle">✓</text>
+  <rect x="226" y="304" width="46" height="40" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="249" y="328" font-size="11" fill="#1b4b8a" text-anchor="middle">✓</text>
+  <rect x="276" y="304" width="46" height="40" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.1" stroke-dasharray="3 2"/>
+  <text x="299" y="328" font-size="10" font-weight="700" fill="#5638a3" text-anchor="middle">AR 因果</text>
+  <rect x="326" y="304" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="376" y="304" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="426" y="304" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+
+  <!-- Horizontal KI stop_gradient barrier line between Row 3 and Row 4 -->
+  <line x1="122" y1="346" x2="476" y2="346" stroke="#b42318" stroke-width="2" stroke-dasharray="5 3"/>
+
+  <!-- Row 4 (Flow Action a): c0,c1,c2=sg(KV), c3=masked, c4=bidir, c5=FORBIDDEN!, c6=masked -->
+  <rect x="126" y="348" width="46" height="40" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="149" y="372" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">sg(KV)</text>
+  <rect x="176" y="348" width="46" height="40" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="199" y="372" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">sg(KV)</text>
+  <rect x="226" y="348" width="46" height="40" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="249" y="372" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">sg(KV)</text>
+  <rect x="276" y="348" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <text x="299" y="372" font-size="10" fill="#8b949e" text-anchor="middle">—</text>
+  <rect x="326" y="348" width="46" height="40" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.3"/>
+  <text x="349" y="372" font-size="10" font-weight="700" fill="#0d5e58" text-anchor="middle">全双向</text>
+  <rect x="376" y="348" width="46" height="40" rx="4" fill="#fceeed" stroke="#b42318" stroke-width="1.5"/>
+  <text x="399" y="366" font-size="11" font-weight="700" fill="#911c13" text-anchor="middle">✕ 禁看</text>
+  <text x="399" y="381" font-size="9" fill="#911c13" text-anchor="middle">推理零费</text>
+  <rect x="426" y="348" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+
+  <!-- Row 5 (Flow Video v*): c0,c1,c2=sg(KV), c3=masked, c4=ATTENDS TO ACTION!, c5=bidir, c6=masked -->
+  <rect x="126" y="392" width="46" height="40" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="149" y="416" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">sg(KV)</text>
+  <rect x="176" y="392" width="46" height="40" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="199" y="416" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">sg(KV)</text>
+  <rect x="226" y="392" width="46" height="40" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="249" y="416" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">sg(KV)</text>
+  <rect x="276" y="392" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <text x="299" y="416" font-size="10" fill="#8b949e" text-anchor="middle">—</text>
+  <rect x="326" y="392" width="46" height="40" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.3"/>
+  <text x="349" y="410" font-size="10" font-weight="700" fill="#0d5e58" text-anchor="middle">✓ 可看</text>
+  <text x="349" y="424" font-size="9" fill="#0d5e58" text-anchor="middle">回传动力</text>
+  <rect x="376" y="392" width="46" height="40" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="399" y="416" font-size="10" font-weight="700" fill="#5638a3" text-anchor="middle">全双向</text>
+  <rect x="426" y="392" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+
+  <!-- Row 6 (Value V/Q*): c0,c1,c2=sg(KV), c4=for Q(s,a), c6=value -->
+  <rect x="126" y="436" width="46" height="40" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="149" y="460" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">sg(KV)</text>
+  <rect x="176" y="436" width="46" height="40" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="199" y="460" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">sg(KV)</text>
+  <rect x="226" y="436" width="46" height="40" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="249" y="460" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">sg(KV)</text>
+  <rect x="276" y="436" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="326" y="436" width="46" height="40" rx="4" fill="#fdf5e6" stroke="#d9a441" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="349" y="454" font-size="9.5" font-weight="600" fill="#854b05" text-anchor="middle">仅 Q 读</text>
+  <text x="349" y="468" font-size="9" fill="#59636e" text-anchor="middle">条件动作</text>
+  <rect x="376" y="436" width="46" height="40" rx="4" fill="#ffffff" stroke="#e1e4e8" stroke-width="1"/>
+  <rect x="426" y="436" width="46" height="40" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="449" y="460" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">V / Q</text>
+
+  <!-- Matrix footnotes -->
+  <rect x="34" y="488" width="446" height="66" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <text x="46" y="506" font-size="10" fill="#1c2128"><tspan font-weight="700" fill="#911c13">红虚线 = Knowledge Insulation：</tspan>专家读主干 KV 均经 sg(·) 截断梯度。</text>
+  <text x="46" y="524" font-size="10.5" fill="#1c2128"><tspan font-weight="700" fill="#0d5e58">非对称关键：</tspan>v → a 允许视频损失反向塑形动作特征；a ✕ v 使推理可彻底剔除 v。</text>
+  <text x="46" y="542" font-size="10.5" fill="#59636e">注：带 * 号分组（离散动作、未来视频 latent、价值 V/Q）仅训练期参与前向与反传。</text>
+
+  <!-- RIGHT PANEL: Generation Expert Transformer Block Anatomy (x=510..940, y=74..566) -->
+  <rect x="510" y="74" width="430" height="492" rx="8" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="524" y="96" font-size="13" font-weight="700" fill="#1c2128">B. 生成专家单层 Block 内部计算解剖（第 ℓ 层）</text>
+
+  <!-- Dual noisy inputs at bottom of right panel -->
+  <rect x="524" y="486" width="184" height="66" rx="6" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.3"/>
+  <text x="616" y="505" font-size="11.5" font-weight="700" fill="#0d5e58" text-anchor="middle">带噪动作块 x_a(τ_a)</text>
+  <text x="616" y="523" font-size="10.5" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>τ_a ~ Beta(1.5, 1)</text>
+  <text x="616" y="541" font-size="10" fill="#59636e" text-anchor="middle">沿用 π₀ 动作噪声调度</text>
+
+  <rect x="742" y="486" width="184" height="66" rx="6" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2" stroke-dasharray="4 2"/>
+  <text x="834" y="505" font-size="11.5" font-weight="700" fill="#5638a3" text-anchor="middle">带噪视频 x_v(τ_v)*</text>
+  <text x="834" y="523" font-size="10.5" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>τ_v ~ p_skew (高噪偏置)</text>
+  <text x="834" y="541" font-size="10" fill="#5638a3" text-anchor="middle">强迫由观测+动作推演动态</text>
+
+  <!-- Up arrows into Shared Time Proj + adaRMSNorm -->
+  <path d="M616 486 V456" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <path d="M834 486 V456" fill="none" stroke="#6d4bc4" stroke-width="1.4" stroke-dasharray="4 2" marker-end="url(#arr-purple)"/>
+
+  <!-- Block 1: Shared Time Projection + Zero-Init Per-Layer Offset + adaRMSNorm -->
+  <rect x="524" y="384" width="402" height="70" rx="6" fill="#ffffff" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="536" y="403" font-size="11.5" font-weight="700" fill="#854b05">1. 异构时间步调制：共享时间投影 + 逐层零初始化偏移</text>
+  <text x="536" y="422" font-size="9.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>(γ_i^ℓ, β_i^ℓ) = W_shared·φ(τ_i) + b_0^ℓ (τ_i ∈ {τ_a, τ_v})</text>
+  <text x="536" y="441" font-size="10.5" fill="#59636e">注入 adaRMSNorm：单次前向处理不同噪声水平，省去逐层大投影</text>
+
+  <path d="M725 384 V360" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+
+  <!-- Block 2: Joint Self-Attention with Shared Backbone KV + mRoPE + Asymmetric Mask -->
+  <rect x="524" y="266" width="402" height="92" rx="6" fill="#edf4fc" stroke="#245da6" stroke-width="1.4"/>
+  <text x="536" y="286" font-size="11.5" font-weight="700" fill="#1b4b8a">2. MoT 联合多头自注意力（独立 Q/K/V/O 权重）</text>
+  <text x="536" y="305" font-size="10.5" fill="#1c2128">• 拼接 K = [sg(K_VLM), K_gen]，V = [sg(V_VLM), V_gen]</text>
+  <text x="536" y="322" font-size="10.5" fill="#1b4b8a">• 共享时间原点 mRoPE + 可学习 per-view 嵌入（掉视角不变）</text>
+  <text x="536" y="339" font-size="10.5" fill="#911c13" font-weight="600">• 施加非对称掩码：Q_v 看 K_a，Q_a 严格屏蔽 K_v</text>
+
+  <!-- External KV feed badge -->
+  <path d="M725 266 V242" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <!-- Block 3: Residual + adaRMSNorm + SwiGLU FFN -->
+  <rect x="524" y="182" width="402" height="58" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="536" y="201" font-size="11.5" font-weight="700" fill="#0d5e58">3. 残差门控 + adaRMSNorm + 独立 SwiGLU FFN</text>
+  <text x="536" y="220" font-size="10.5" fill="#59636e">重复 L 层后，按 token 类型路由至动作速度头与训练期视频速度头</text>
+
+  <!-- Split arrows up to dual velocity heads -->
+  <path d="M616 182 V154" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <path d="M834 182 V154" fill="none" stroke="#6d4bc4" stroke-width="1.4" stroke-dasharray="4 2" marker-end="url(#arr-purple)"/>
+
+  <!-- Output Heads at top of right panel -->
+  <rect x="524" y="108" width="184" height="44" rx="6" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.4"/>
+  <text x="616" y="126" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">动作速度场 v_θ^(a)</text>
+  <text x="616" y="142" font-size="10" fill="#59636e" text-anchor="middle">ODE 积分 → a' ∈ R^(T×d)</text>
+
+  <rect x="742" y="108" width="184" height="44" rx="6" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2" stroke-dasharray="4 2"/>
+  <text x="834" y="126" font-size="11" font-weight="700" fill="#5638a3" text-anchor="middle">视频速度场 v_θ^(v)*</text>
+  <text x="834" y="142" font-size="10" fill="#5638a3" text-anchor="middle">FM 损失 + Video Self-Flow</text>
+
+  <!-- Bottom takeaway strip -->
+  <rect x="20" y="578" width="920" height="36" rx="6" fill="#edf4fc" stroke="#a7c4e5" stroke-width="1"/>
+  <text x="36" y="600" font-size="11" fill="#1c2128"><tspan font-weight="700" fill="#1b4b8a">结构协同结论：</tspan>左图的 KI 隔断与非对称掩码保证“训练密监督、推理轻路径”；右图的共享时间投影与 mRoPE 支撑异构模态与跨本体形态。</text>
+</svg>

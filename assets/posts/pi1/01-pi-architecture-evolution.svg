@@ -1,0 +1,213 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="620" viewBox="0 0 960 620" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">Physical Intelligence π 系列架构演进路线图（2024.10–2026.12）</title>
+  <desc id="d">展示 Physical Intelligence 从 π0、π0-FAST 与 π0.5（Knowledge Insulation / RTC）、π0.6 与 π*0.6（RECAP）、MEM 与 π0.7 到 π1 的五代架构演进路径：包括基座规模与预训练范式切换（现成 VLM 外挂适配转向纯文本 LLM 动作原生联合预训练）、动作与世界建模、强化学习条件化、多尺度记忆与推理层级，以及在统一未见长时域评测基准上的 50% 物理任务时域从约 8 秒跃升至 6 分 53 秒的演进轨迹。</desc>
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <rect width="960" height="620" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="29" font-size="15.5" font-weight="700" fill="#1c2128">Physical Intelligence π 系列架构演进全景（2024.10 – 2026.12）</text>
+  <text x="24" y="49" font-size="12" fill="#59636e">每一代架构变更均直指上一代暴露的核心墙，最终在 π₁ 完成“动作原生多模态预训练”的范式切换</text>
+
+  <!-- Legend -->
+  <rect x="646" y="13" width="144" height="22" rx="11" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="718" y="28" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">外挂现成 VLM 范式</text>
+  <rect x="798" y="13" width="142" height="22" rx="11" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="869" y="28" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">动作原生预训练范式</text>
+
+  <line x1="20" y1="64" x2="940" y2="64" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- Paradigm bracket bars -->
+  <rect x="20" y="74" width="722" height="24" rx="5" fill="#f6f8fa" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="381" y="90" font-size="11.5" font-weight="700" fill="#1b4b8a" text-anchor="middle">阶段 I–IV：现成互联网 VLM 基座 + 后置动作适配（PaliGemma 3B → Gemma 3 4B）</text>
+
+  <rect x="752" y="74" width="188" height="24" rx="5" fill="#fceeed" stroke="#b42318" stroke-width="1.2"/>
+  <text x="846" y="90" font-size="11.5" font-weight="700" fill="#911c13" text-anchor="middle">阶段 V：动作原生范式切换</text>
+
+  <!-- Five generation cards (x: 20, 204, 388, 572, 756; width: 170 except last 184) -->
+  <!-- Card 1: pi0 -->
+  <rect x="20" y="108" width="168" height="316" rx="8" fill="#ffffff" stroke="#245da6" stroke-width="1.2"/>
+  <rect x="20" y="108" width="168" height="46" rx="8" fill="#edf4fc"/>
+  <rect x="20" y="144" width="168" height="10" fill="#edf4fc"/>
+  <line x1="20" y1="154" x2="188" y2="154" stroke="#c7d8ee" stroke-width="1"/>
+  <text x="32" y="128" font-size="14" font-weight="700" fill="#1b4b8a">π₀</text>
+  <text x="176" y="128" font-size="11" font-weight="600" fill="#59636e" text-anchor="end">2024.10</text>
+  <text x="32" y="146" font-size="11" fill="#1b4b8a">VLA Flow Matching 起点</text>
+
+  <text x="32" y="173" font-size="11" font-weight="700" fill="#1c2128">基座与专家</text>
+  <text x="32" y="189" font-size="11" fill="#59636e">• PaliGemma 3B (SigLIP)</text>
+  <text x="32" y="205" font-size="11" fill="#59636e">• 300M Action Expert</text>
+  <text x="32" y="221" font-size="11" fill="#59636e">• 端到端梯度回传主干</text>
+
+  <text x="32" y="244" font-size="11" font-weight="700" fill="#1c2128">动作与训练</text>
+  <text x="32" y="260" font-size="11" fill="#59636e">• Beta 调度流匹配 (H=50)</text>
+  <text x="32" y="276" font-size="11" fill="#59636e">• 纯模仿学习 (BC)</text>
+  <text x="32" y="292" font-size="11" fill="#59636e">• 单步平铺指令 / 无记忆</text>
+
+  <rect x="30" y="346" width="148" height="66" rx="6" fill="#fdf5e6" stroke="#d9a441" stroke-width="1"/>
+  <text x="39" y="363" font-size="10.5" font-weight="700" fill="#854b05">暴露瓶颈</text>
+  <text x="39" y="379" font-size="10.5" fill="#59636e">随机动作头梯度破坏 VLM</text>
+  <text x="39" y="394" font-size="10.5" fill="#59636e">语义；收敛慢、缺高层规划</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <path d="M188 240 H201" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <!-- Card 2: pi0.5 + FAST + KI + RTC -->
+  <rect x="203" y="108" width="170" height="316" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <rect x="203" y="108" width="170" height="46" rx="8" fill="#e8f6f4"/>
+  <rect x="203" y="144" width="170" height="10" fill="#e8f6f4"/>
+  <line x1="203" y1="154" x2="373" y2="154" stroke="#b9dfd9" stroke-width="1"/>
+  <text x="215" y="128" font-size="14" font-weight="700" fill="#0d5e58">π₀.₅ + KI</text>
+  <text x="361" y="128" font-size="11" font-weight="600" fill="#59636e" text-anchor="end">2025.01–06</text>
+  <text x="215" y="146" font-size="11" fill="#0d5e58">FAST / 知识隔离 / RTC</text>
+
+  <text x="215" y="173" font-size="11" font-weight="700" fill="#1c2128">关键架构升级</text>
+  <text x="215" y="189" font-size="10.5" fill="#59636e">• FAST (DCT+BPE) 离散动作</text>
+  <text x="215" y="205" font-size="11" fill="#0d5e58" font-weight="600">• KI: stop_gradient 隔断</text>
+  <text x="215" y="221" font-size="11" fill="#59636e">• adaRMSNorm 时间注入</text>
+
+  <text x="215" y="244" font-size="11" font-weight="700" fill="#1c2128">泛化与实时性</text>
+  <text x="215" y="260" font-size="11" fill="#59636e">• 异构共训 (Web+子任务)</text>
+  <text x="215" y="276" font-size="11" fill="#59636e">• 单模型预测 &lt;subtask&gt;</text>
+  <text x="215" y="292" font-size="11" fill="#59636e">• RTC 异步块修补执行</text>
+
+  <rect x="213" y="346" width="150" height="66" rx="6" fill="#fdf5e6" stroke="#d9a441" stroke-width="1"/>
+  <text x="222" y="363" font-size="10.5" font-weight="700" fill="#854b05">暴露瓶颈</text>
+  <text x="222" y="379" font-size="10" fill="#59636e">纯 BC 上限难从失败学习；</text>
+  <text x="222" y="394" font-size="10" fill="#59636e">马尔可夫假设、时域仅 8 s</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <path d="M373 240 H386" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <!-- Card 3: pi0.6 / pi*0.6 RECAP -->
+  <rect x="388" y="108" width="170" height="316" rx="8" fill="#ffffff" stroke="#6d4bc4" stroke-width="1.2"/>
+  <rect x="388" y="108" width="170" height="46" rx="8" fill="#f3effd"/>
+  <rect x="388" y="144" width="170" height="10" fill="#f3effd"/>
+  <line x1="388" y1="154" x2="558" y2="154" stroke="#d5c8f6" stroke-width="1"/>
+  <text x="400" y="128" font-size="14" font-weight="700" fill="#5638a3">π₀.₆ / π*₀.₆</text>
+  <text x="546" y="128" font-size="11" font-weight="600" fill="#59636e" text-anchor="end">2025.11</text>
+  <text x="400" y="146" font-size="11" fill="#5638a3">RECAP 离线/经验 RL 闭环</text>
+
+  <text x="400" y="173" font-size="11" font-weight="700" fill="#1c2128">基座扩容</text>
+  <text x="400" y="189" font-size="11" fill="#59636e">• Gemma 3 4B (400M ViT)</text>
+  <text x="400" y="205" font-size="11" fill="#59636e">• 860M Action Expert</text>
+  <text x="400" y="221" font-size="11" fill="#59636e">• 沿用 KI 梯度隔离机制</text>
+
+  <text x="400" y="244" font-size="11" font-weight="700" fill="#1c2128">RECAP 强化学习</text>
+  <text x="400" y="260" font-size="11" fill="#5638a3" font-weight="600">• 独立分布价值函数 V</text>
+  <text x="400" y="276" font-size="11" fill="#59636e">• 二值优势令牌 {0, 1}</text>
+  <text x="400" y="292" font-size="11" fill="#59636e">• 融合遥操纠错与自主轨迹</text>
+
+  <rect x="398" y="346" width="150" height="66" rx="6" fill="#fdf5e6" stroke="#d9a441" stroke-width="1"/>
+  <text x="407" y="363" font-size="10.5" font-weight="700" fill="#854b05">暴露瓶颈</text>
+  <text x="407" y="379" font-size="10.5" fill="#59636e">价值函数需独立阶段训练；</text>
+  <text x="407" y="394" font-size="10.5" fill="#59636e">二值优势损失细粒度排序</text>
+
+  <!-- Arrow 3 -> 4 -->
+  <path d="M558 240 H571" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <!-- Card 4: MEM + pi0.7 -->
+  <rect x="573" y="108" width="170" height="316" rx="8" fill="#ffffff" stroke="#a15c07" stroke-width="1.2"/>
+  <rect x="573" y="108" width="170" height="46" rx="8" fill="#fdf5e6"/>
+  <rect x="573" y="144" width="170" height="10" fill="#fdf5e6"/>
+  <line x1="573" y1="154" x2="743" y2="154" stroke="#ebd1a0" stroke-width="1"/>
+  <text x="585" y="128" font-size="14" font-weight="700" fill="#854b05">MEM + π₀.₇</text>
+  <text x="731" y="128" font-size="11" font-weight="600" fill="#59636e" text-anchor="end">2026.03–04</text>
+  <text x="585" y="146" font-size="11" fill="#854b05">多尺度记忆与可操控预训练</text>
+
+  <text x="585" y="173" font-size="11" font-weight="700" fill="#1c2128">架构与记忆</text>
+  <text x="585" y="189" font-size="10.5" fill="#59636e">• Gemma 3 4B + 860M (5B)</text>
+  <text x="585" y="205" font-size="11" fill="#854b05" font-weight="600">• MEM 视频短时+文本长时</text>
+  <text x="585" y="221" font-size="11" fill="#59636e">• 视觉子目标条件输入</text>
+
+  <text x="585" y="244" font-size="11" font-weight="700" fill="#1c2128">可操控性 (Steerability)</text>
+  <text x="585" y="260" font-size="10.5" fill="#59636e">• 质量/速度/错误元数据</text>
+  <text x="585" y="276" font-size="11" fill="#59636e">• 吸收次优数据免除均值化</text>
+  <text x="585" y="292" font-size="11" fill="#59636e">• 涌现组合泛化，时域 39s</text>
+
+  <rect x="583" y="346" width="150" height="66" rx="6" fill="#fceeed" stroke="#d4726a" stroke-width="1"/>
+  <text x="592" y="363" font-size="10.5" font-weight="700" fill="#911c13">两堵根本天花板</text>
+  <text x="592" y="379" font-size="10.5" fill="#59636e">① 外挂 VLM 物理表征失配</text>
+  <text x="592" y="394" font-size="10.5" fill="#59636e">② 缺运动级推理与世界监督</text>
+
+  <!-- Arrow 4 -> 5 -->
+  <path d="M743 240 H756" fill="none" stroke="#b42318" stroke-width="2" marker-end="url(#arr-red)"/>
+
+  <!-- Card 5: pi1 (highlighted) -->
+  <rect x="758" y="108" width="182" height="316" rx="8" fill="#fffaf9" stroke="#b42318" stroke-width="1.8"/>
+  <rect x="758" y="108" width="182" height="46" rx="8" fill="#fceeed"/>
+  <rect x="758" y="144" width="182" height="10" fill="#fceeed"/>
+  <line x1="758" y1="154" x2="940" y2="154" stroke="#e4a9a4" stroke-width="1"/>
+  <text x="770" y="128" font-size="15" font-weight="700" fill="#911c13">π₁</text>
+  <text x="928" y="128" font-size="11" font-weight="700" fill="#911c13" text-anchor="end">2026.12</text>
+  <text x="770" y="146" font-size="11" font-weight="600" fill="#911c13">动作原生三专家 MoT 模型</text>
+
+  <text x="770" y="173" font-size="11" font-weight="700" fill="#1c2128">动作原生预训练</text>
+  <text x="770" y="189" font-size="11" fill="#911c13" font-weight="600">• Qwen3 8B 纯文本初始化</text>
+  <text x="770" y="205" font-size="10.5" fill="#911c13" font-weight="600">• 零起训 ViT-g/16 (NaViT)</text>
+  <text x="770" y="221" font-size="11" fill="#59636e">• 滑动窗口视觉记忆 (1Hz×5)</text>
+
+  <text x="770" y="244" font-size="11" font-weight="700" fill="#1c2128">三专家与多级推理</text>
+  <text x="770" y="260" font-size="11" fill="#59636e">• 动作+视频联合流匹配专家</text>
+  <text x="770" y="276" font-size="11" fill="#59636e">• 在线 V+Q 分位数价值专家</text>
+  <text x="770" y="292" font-size="11" fill="#59636e">• Plan+Object 双区文本记忆</text>
+  <text x="770" y="308" font-size="11" fill="#59636e">• 任务级+运动级异步思考</text>
+  <text x="770" y="324" font-size="10.5" fill="#59636e">• DFlash 投机解码+动态努力</text>
+
+  <rect x="768" y="346" width="162" height="66" rx="6" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="777" y="363" font-size="10.5" font-weight="700" fill="#0d5e58">核心突破</text>
+  <text x="777" y="379" font-size="10" fill="#1c2128" font-weight="600">时域 6m53s (10.6× π₀.₇)</text>
+  <text x="777" y="394" font-size="10.5" fill="#0d5e58">未见本体真实迁移均值 95%</text>
+
+  <!-- Bottom Panel: Exponential Horizon Trajectory -->
+  <rect x="20" y="438" width="920" height="162" rx="8" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="460" font-size="12.5" font-weight="700" fill="#1c2128">物理任务时域（50% Task Progress Horizon，对数标尺）与吞吐量（Successes / Hour）的跨代跃升</text>
+  <text x="36" y="478" font-size="11" fill="#59636e">基于 8 个未见杂乱环境、300+ 程序化长时域指令、超 600 小时真实机器人评测（对比前沿 API 模型：Fable 5.2 = 20s / 2.3/h，GPT-6.2 Astra = 32s / 4.6/h）</text>
+
+  <!-- Log-scale progress bars -->
+  <!-- Row labels + bars -->
+  <!-- Scale: log10(sec) from log10(5)=0.70 to log10(500)=2.70 => x from 160 to 820 (span 660px => 330px per decade) -->
+  <!-- Grid ticks at 10s (x=259), 30s (x=417), 1m/60s (x=516), 3m/180s (x=673), 7m/420s (x=795) -->
+  <line x1="259" y1="490" x2="259" y2="578" stroke="#dfe3e8" stroke-width="1" stroke-dasharray="3 3"/>
+  <line x1="417" y1="490" x2="417" y2="578" stroke="#dfe3e8" stroke-width="1" stroke-dasharray="3 3"/>
+  <line x1="516" y1="490" x2="516" y2="578" stroke="#dfe3e8" stroke-width="1" stroke-dasharray="3 3"/>
+  <line x1="673" y1="490" x2="673" y2="578" stroke="#dfe3e8" stroke-width="1" stroke-dasharray="3 3"/>
+  <line x1="795" y1="490" x2="795" y2="578" stroke="#dfe3e8" stroke-width="1" stroke-dasharray="3 3"/>
+
+  <text x="259" y="592" font-size="10.5" fill="#59636e" text-anchor="middle">10 s</text>
+  <text x="417" y="592" font-size="10.5" fill="#59636e" text-anchor="middle">30 s</text>
+  <text x="516" y="592" font-size="10.5" fill="#59636e" text-anchor="middle">1 min</text>
+  <text x="673" y="592" font-size="10.5" fill="#59636e" text-anchor="middle">3 min</text>
+  <text x="795" y="592" font-size="10.5" fill="#911c13" font-weight="700" text-anchor="middle">7 min</text>
+
+  <!-- Bar 1: pi0.5 (8s => x=227) -->
+  <text x="148" y="505" font-size="11.5" font-weight="600" fill="#0d5e58" text-anchor="end">π₀.₅ (2025.04)</text>
+  <rect x="160" y="494" width="67" height="14" rx="3" fill="#0f766e" opacity="0.82"/>
+  <text x="235" y="505" font-size="11" fill="#1c2128" font-weight="600">8 s · 3.3 successes/hr</text>
+
+  <!-- Bar 2: pi0.7 (39s => x=454) -->
+  <text x="148" y="527" font-size="11.5" font-weight="600" fill="#854b05" text-anchor="end">π₀.₇ (2026.04)</text>
+  <rect x="160" y="516" width="294" height="14" rx="3" fill="#a15c07" opacity="0.82"/>
+  <text x="462" y="527" font-size="11" fill="#1c2128" font-weight="600">39 s · 9.9 successes/hr（对比 GPT-6.2 Astra: 32 s）</text>
+
+  <!-- Bar 3: pi1-dev1 / dev2 (71s => 540, 130s => 627) -->
+  <text x="148" y="549" font-size="11.5" font-weight="600" fill="#5638a3" text-anchor="end">π₁-dev1 → dev2</text>
+  <rect x="160" y="538" width="380" height="14" rx="3" fill="#6d4bc4" opacity="0.45"/>
+  <rect x="160" y="538" width="467" height="14" rx="3" fill="none" stroke="#6d4bc4" stroke-width="1.4" stroke-dasharray="4 2"/>
+  <text x="635" y="549" font-size="11" fill="#5638a3" font-weight="600">1m 11s → 2m 10s（动作原生配方迭代）</text>
+
+  <!-- Bar 4: pi1 (413s => x=793) -->
+  <text x="148" y="571" font-size="11.5" font-weight="700" fill="#911c13" text-anchor="end">π₁ (2026.12)</text>
+  <rect x="160" y="560" width="633" height="15" rx="3" fill="#b42318"/>
+  <text x="801" y="572" font-size="11.5" fill="#911c13" font-weight="700">6m 53s · 30.6 /hr</text>
+</svg>
