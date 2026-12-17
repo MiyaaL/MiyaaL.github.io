@@ -7,9 +7,9 @@ math: true
 mermaid: false
 ---
 
-在[上一篇](/blog/2026/12/08/deepinfer-02-sparse-mla-yoco-cache/)中，我们剖析了 DeepInfer 如何通过 Sparse MLA、C2 压缩与 YOCO Bounded Replay 压缩长上下文 KV 访存与预填充算力。然而在解码阶段，单靠降低每层访存仍无法突破每步仅产出一个 token 的串行上限；而传统自回归 MTP（Multi-Token Prediction）与固定长度投机验证，在高并发生产负载下依然存在显著的效率损失。
+在[上一篇](https://miyaal.github.io/blog/2026/12/08/deepinfer-02-sparse-mla-yoco-cache/)中，我们剖析了 DeepInfer 如何通过 Sparse MLA、C2 压缩与 YOCO Bounded Replay 压缩长上下文 KV 访存与预填充算力。然而在解码阶段，单靠降低每层访存仍无法突破每步仅产出一个 token 的串行上限；而传统自回归 MTP（Multi-Token Prediction）与固定长度投机验证，在高并发生产负载下依然存在显著的效率损失。
 
-本文基于 `deepseek-ai/deepinfer`（`main` 分支，commit `68f0edb`）与 DeepSeek-V4.1-Flash 的实际配置，从算法与系统协同的第一性原理出发，拆解 **DSpark / DFlash 并行块草稿**、**Confidence Head 与 `MTPInfoPool` 状态管理**、**带在线漂移估计的置信度变长验证**，以及其在**零开销调度（ZOS）下沉至 GPU 端 TileLang 内核实时排程**的完整实现，并为[下一篇](/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)的零开销运行时与确定性采样铺垫数据通路。
+本文基于 `deepseek-ai/deepinfer`（`main` 分支，commit `68f0edb`）与 DeepSeek-V4.1-Flash 的实际配置，从算法与系统协同的第一性原理出发，拆解 **DSpark / DFlash 并行块草稿**、**Confidence Head 与 `MTPInfoPool` 状态管理**、**带在线漂移估计的置信度变长验证**，以及其在**零开销调度（ZOS）下沉至 GPU 端 TileLang 内核实时排程**的完整实现，并为[下一篇](https://miyaal.github.io/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)的零开销运行时与确定性采样铺垫数据通路。
 
 <!--more-->
 
@@ -189,7 +189,7 @@ Wide-EP / DP64 集群中各 rank 需在每层 MoE All-to-All 处同步：若快 
 
 ## 5. 与零开销调度（ZOS）的耦合：GPU 端实时变长排程
 
-开启零开销调度（`DEEPINFER_ZERO_OVERHEAD_SCHEDULING=1`）后，执行循环变为 `Forward(N)` 与 `Post-Process(N-1)` 重叠，再启动 `Sample(N)` 并推迟 `Post-Process(N)`（详见[第四篇](/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)）。此时出现了一个棘手的时空错位：
+开启零开销调度（`DEEPINFER_ZERO_OVERHEAD_SCHEDULING=1`）后，执行循环变为 `Forward(N)` 与 `Post-Process(N-1)` 重叠，再启动 `Sample(N)` 并推迟 `Post-Process(N)`（详见[第四篇](https://miyaal.github.io/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)）。此时出现了一个棘手的时空错位：
 
 当 CPU 运行 `schedule(N)` 准备第 $N$ 步输入时，GPU 上第 $N-1$ 步的 `TargetSampling(N-1)` 与 `DFlash(N-1)` 仍在异步执行——**第 $N-1$ 轮置信度 `confidence_rates_gpu` 尚未返回 CPU**。若为此等待 GPU 同步，ZOS 消除的主机气泡就会重新暴露。
 
@@ -232,4 +232,4 @@ Ascend 950DT 后端（`tilelang_ops/asc/schedule_mtp_varlen.py`）以同一 Tile
 - **调度与建模层**：利用累乘置信度单调性支撑贪心前缀最优，结合 `DecodePerfCache` 与两级中位数滑窗在线追踪漂移，在 EP64 / DP64 生产并发点（60–96 reqs/rank）实现 +5.4% 至 +11.0% 的吞吐增益；
 - **运行时耦合层**：将变长排程拆为“CPU 用 $N-2$ 轮锁总预算 + GPU 三阶段 TileLang 内核用 $N-1$ 轮实时排程并零拷贝写回”，在不破坏 ZOS 无气泡流水的前提下完整兑现变长验证收益。
 
-在[DeepInfer 源码解析 04：零开销调度、三层图捕获与确定性采样](/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)中，我们将深入支撑这套投机解码流水线的底层运行时：统一 Prefill + Decode 零开销调度、三层共享池图捕获、`MappedHostMemoryTensor` 以及定点数确定性拒绝采样。
+在[DeepInfer 源码解析 04：零开销调度、三层图捕获与确定性采样](https://miyaal.github.io/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)中，我们将深入支撑这套投机解码流水线的底层运行时：统一 Prefill + Decode 零开销调度、三层共享池图捕获、`MappedHostMemoryTensor` 以及定点数确定性拒绝采样。

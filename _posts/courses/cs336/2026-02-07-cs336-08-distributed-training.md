@@ -1,7 +1,7 @@
 ---
 title: "CS336 课程笔记 08：torch.distributed 与并行策略"
 date: 2026-02-07 16:40:10 +0800
-last_modified_at: 2026-11-26 12:00:00 +0800
+last_modified_at: 2026-12-17 16:22:00 +0800
 description: "集合通信、torch.distributed，以及 DP、TP 与 PP。"
 category: 课程笔记
 series: Stanford CS336
@@ -23,7 +23,7 @@ source_commit: 75581e4
 
 - 单节点，单GPU：L1 cache / shared memory / HBM
 - 单节点，多GPU：GPU之间通过NVLink / NVSwitch直连，不需要经过CPU和PCIe
-- 多节点，多GPU：节点之间走IB / RoCE等高速网络（见[上一讲](/courses/cs336/07-parallelism/)），同样不经过CPU，也不走普通Ethernet
+- 多节点，多GPU：节点之间走IB / RoCE等高速网络（见[上一讲](https://miyaal.github.io/courses/cs336/07-parallelism/)），同样不经过CPU，也不走普通Ethernet
 
 ![单 GPU、单节点多 GPU 与多节点之间的存储和通信层级](/assets/posts/cs336/lecture-08/lecture_08_1.webp)
 

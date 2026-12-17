@@ -35,12 +35,12 @@ mermaid: false
 
 | 篇目 | 主题与链接 | 核心剖析对象 |
 | --- | --- | --- |
-| 源码解析 01 | [架构全景与 DeepSeek-V4.1-Flash 算法-系统协同](/blog/2026/12/08/deepinfer-01-overview-codesign/)（本文） | 生产边界、40+3 层共享拓扑、mHC、Engram、低精度图谱、VL 流水线 |
-| 源码解析 02 | [Sparse MLA、C2 压缩与 YOCO 双层缓存](/blog/2026/12/08/deepinfer-02-sparse-mla-yoco-cache/) | 两阶段稀疏索引、C2 边界状态机、YOCO Prefill 截断与 KV 缓存布局 |
-| 源码解析 03 | [DSpark / DFlash 并行投机解码与变长验证](/blog/2026/12/08/deepinfer-03-dflash-varlen-specdec/) | 3 层块扩散草稿、Markov 头、Confidence Head 与 GPU 动态预算重排 |
-| 源码解析 04 | [零开销调度、三层图捕获与确定性采样](/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/) | ZOS 流水线重叠、主模型/采样/DFlash CUDA Graph、Batch-Invariant 保证 |
-| 源码解析 05 | [Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP](/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/) | `SymmBuffer` 融合路由计算通信、UDMA/NVLink 在线专家重排、CP 镜像切分 |
-| 源码解析 06 | [多硬件抽象、TileLang 算子生态与 Profiling 体系](/blog/2026/12/08/deepinfer-06-multi-hardware-tilelang-profiling/) | SM100 与 Ascend 950DT 统一平台层、TileLang 算子栈与性能观测工具链 |
+| 源码解析 01 | [架构全景与 DeepSeek-V4.1-Flash 算法-系统协同](https://miyaal.github.io/blog/2026/12/08/deepinfer-01-overview-codesign/)（本文） | 生产边界、40+3 层共享拓扑、mHC、Engram、低精度图谱、VL 流水线 |
+| 源码解析 02 | [Sparse MLA、C2 压缩与 YOCO 双层缓存](https://miyaal.github.io/blog/2026/12/08/deepinfer-02-sparse-mla-yoco-cache/) | 两阶段稀疏索引、C2 边界状态机、YOCO Prefill 截断与 KV 缓存布局 |
+| 源码解析 03 | [DSpark / DFlash 并行投机解码与变长验证](https://miyaal.github.io/blog/2026/12/08/deepinfer-03-dflash-varlen-specdec/) | 3 层块扩散草稿、Markov 头、Confidence Head 与 GPU 动态预算重排 |
+| 源码解析 04 | [零开销调度、三层图捕获与确定性采样](https://miyaal.github.io/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/) | ZOS 流水线重叠、主模型/采样/DFlash CUDA Graph、Batch-Invariant 保证 |
+| 源码解析 05 | [Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP](https://miyaal.github.io/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/) | `SymmBuffer` 融合路由计算通信、UDMA/NVLink 在线专家重排、CP 镜像切分 |
+| 源码解析 06 | [多硬件抽象、TileLang 算子生态与 Profiling 体系](https://miyaal.github.io/blog/2026/12/08/deepinfer-06-multi-hardware-tilelang-profiling/) | SM100 与 Ascend 950DT 统一平台层、TileLang 算子栈与性能观测工具链 |
 
 ## 2. DeepSeek-V4.1-Flash 层拓扑与跨层共享机制
 
@@ -92,7 +92,7 @@ $$
 5. `loaded_prefill_kv`（及 `loaded_prefill_kv_main_offset`）：Prefill 期 KV 源层从分页 `ca_cache` 解压出的临时 KV 张量，同区段共享 KV 的消费者直接复用该缓冲，只覆写其中极短的 SWA 片段，避免重复解压 Main KV。
 6. `loaded_prefill_index_kv`：Prefill 期 Index-K 源层加载好的索引 KV 及 scale 对，同 Index-K 区段内的多个索引源层（如 L24/28/32/36）直接复用并重算各自的 MQA logits。
 
-源码中还有一处值得注意的细节：在 V4.1-Flash 的默认配置下（`yoco_swa_share_hidden=False`，且消费者半区只有 L20 这唯一一个 KV 源层），`yoco.py` 中的 `yoco_shared_hidden_required()` 返回 `False`，因此常规路径无需跨层长期滞留 `shared_hidden`。而开启 `DEEPINFER_YOCO_PREFILL_TRUNCATION_MODE=compact` 后，`DeepseekModel.forward` 在进入 L20 前将完整 `input_metadata` 暂存到 `cross_layer_runtime.consumer_full_metadata` 并把主路径切换为 `get_consumer_view()`；L20 内部再调用 `compact_yoco_boundary`（`decoder_layer.py:134-142`）将完整未截断的 L20 `attn-norm` 隐藏态存入 `consumer_full_hidden`，专供全序列主 KV / Index-K 写库，而 L20–L39 的其余计算仅在截断后的末尾紧凑窗口上执行，几乎将 Prefill 阶段的后端计算量减半。关于 C2 压缩与 YOCO Bounded Replay 的细节，将在 [第二篇](/blog/2026/12/08/deepinfer-02-sparse-mla-yoco-cache/) 展开。
+源码中还有一处值得注意的细节：在 V4.1-Flash 的默认配置下（`yoco_swa_share_hidden=False`，且消费者半区只有 L20 这唯一一个 KV 源层），`yoco.py` 中的 `yoco_shared_hidden_required()` 返回 `False`，因此常规路径无需跨层长期滞留 `shared_hidden`。而开启 `DEEPINFER_YOCO_PREFILL_TRUNCATION_MODE=compact` 后，`DeepseekModel.forward` 在进入 L20 前将完整 `input_metadata` 暂存到 `cross_layer_runtime.consumer_full_metadata` 并把主路径切换为 `get_consumer_view()`；L20 内部再调用 `compact_yoco_boundary`（`decoder_layer.py:134-142`）将完整未截断的 L20 `attn-norm` 隐藏态存入 `consumer_full_hidden`，专供全序列主 KV / Index-K 写库，而 L20–L39 的其余计算仅在截断后的末尾紧凑窗口上执行，几乎将 Prefill 阶段的后端计算量减半。关于 C2 压缩与 YOCO Bounded Replay 的细节，将在 [第二篇](https://miyaal.github.io/blog/2026/12/08/deepinfer-02-sparse-mla-yoco-cache/) 展开。
 
 ## 3. mHC 的推理期重构：Shifted HC、延迟回写与 Mega-MHC 融合
 
@@ -215,4 +215,4 @@ DeepSeek-V4.1-Flash 并非“一刀切”地量化整网，而是依据算子瓶
 
 通观 `deepinfer` 的顶层骨架可以看到，DeepSeek-V4.1-Flash 的高性价比推理并非某一项孤立优化的结果，而是一条严密咬合的算法-系统协同链条：4 个 KV 源层配合 8 个索引源层与 L20 候选块机制，把百万上下文的 KV 存储与检索开销压低一个量级；Shifted mHC 与 `HCLazyPostData` 让 4 路残差主干在 `deep_gemm.mega_mhc` 里一次性直通 MoE `SymmBuffer`；183 GiB 的 Engram 静态记忆经 ENP 主机内存分片与前向入口单边 RDMA 预取，把容量压力转移到廉价 DRAM 并藏在层计算之后；再辅以 W4A8 路由专家、288 B/token FP4 主 KV、68 B/token FP4 索引缓存以及 GPU 融合的视觉流水线，共同支撑起单集群 155T tokens/day 的吞吐基线。
 
-接下来，[DeepInfer 源码解析 02：Sparse MLA、C2 压缩与 YOCO 双层缓存](/blog/2026/12/08/deepinfer-02-sparse-mla-yoco-cache/) 将切入注意力与 KV 缓存核心，深入拆解两阶段稀疏索引、C2 边界状态机、分页缓存物理布局与 YOCO 截断重放的实现细节。
+接下来，[DeepInfer 源码解析 02：Sparse MLA、C2 压缩与 YOCO 双层缓存](https://miyaal.github.io/blog/2026/12/08/deepinfer-02-sparse-mla-yoco-cache/) 将切入注意力与 KV 缓存核心，深入拆解两阶段稀疏索引、C2 边界状态机、分页缓存物理布局与 YOCO 截断重放的实现细节。
