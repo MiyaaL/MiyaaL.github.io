@@ -1,0 +1,232 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="680" viewBox="0 0 960 680" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">π₁ 动作原生 MoT 三专家架构与训练/推理数据流</title>
+  <desc id="d">展示 π₁ 的 Mixture-of-Transformers 三专家架构：左侧为基于 Qwen3 8B 纯文本初始化与从零训练的 ViT-g/16（NaViT）构成的动作原生多模态 VLM 主干，采用 1Hz 滑动窗口视觉记忆（当前帧+前 5 帧）并固定保留任务提示、质量/速度元数据与连续分位数优势条件，输出任务级推理、运动级推理与训练期离散动作 token；中间为动作与视频联合流匹配生成专家，以非对称注意力掩码（带噪视频 latent 关注动作、反之禁止）、解耦噪声调度、共享时间投影与 mRoPE 联合预测连续动作块与未来视频 latent，推理时零开销丢弃视频分支；右侧为在线分布式价值专家，同时学习 V 与 Q 函数并即时计算连续分位数优势 q；主干与双专家之间严格施加 Knowledge Insulation（stop_gradient）边界。</desc>
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#a15c07"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <rect width="960" height="680" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="28" font-size="15.5" font-weight="700" fill="#1c2128">π₁ 动作原生 MoT 三专家架构与训练 / 推理数据流</text>
+  <text x="24" y="48" font-size="12" fill="#59636e">Qwen3 8B 纯文本初始化 + 从零训练 ViT-g/16 · Knowledge Insulation 隔离双专家 · 推理零视频开销</text>
+
+  <!-- Legend -->
+  <rect x="614" y="12" width="102" height="21" rx="10.5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="665" y="26" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">8B VLM 主干</text>
+  <rect x="724" y="12" width="106" height="21" rx="10.5" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="777" y="26" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">生成专家 (FM)</text>
+  <rect x="838" y="12" width="102" height="21" rx="10.5" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="889" y="26" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">价值专家 (RL)</text>
+
+  <rect x="676" y="37" width="128" height="20" rx="10" fill="#f3effd" stroke="#6d4bc4" stroke-width="1" stroke-dasharray="4 2"/>
+  <text x="740" y="51" font-size="10.5" font-weight="600" fill="#5638a3" text-anchor="middle">虚线框 = 仅训练期启用</text>
+  <rect x="812" y="37" width="128" height="20" rx="10" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="876" y="51" font-size="10.5" font-weight="600" fill="#911c13" text-anchor="middle">stop_gradient (KI)</text>
+
+  <line x1="20" y1="66" x2="940" y2="66" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- TOP OUTPUT TIER (y=78..182) -->
+  <!-- Output 1: Task & Motion Reasoning -->
+  <rect x="20" y="78" width="292" height="104" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="34" y="98" font-size="12.5" font-weight="700" fill="#1b4b8a">语言推理输出 l'（推理期活跃）</text>
+  <text x="34" y="117" font-size="10" fill="#1c2128">• 任务级(1–2s): think/plan/memory/subtask</text>
+  <text x="34" y="135" font-size="10.5" fill="#1c2128">• 运动级 (~250ms): 物体接触态与手/臂/底盘策略</text>
+  <text x="34" y="153" font-size="10.5" fill="#59636e">• 自适应 effort 令牌 + DFlash 块扩散投机解码</text>
+  <text x="34" y="171" font-size="10" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>hacksaw (502,364) → tray (600,840)</text>
+
+  <!-- Output 2: Discretized actions (train only) -->
+  <rect x="324" y="78" width="142" height="104" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <text x="395" y="98" font-size="12" font-weight="700" fill="#5638a3" text-anchor="middle">离散动作 Token</text>
+  <text x="395" y="114" font-size="10.5" fill="#5638a3" text-anchor="middle">（仅训练期）</text>
+  <rect x="344" y="124" width="44" height="22" rx="4" fill="#ffffff" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="366" y="139" font-size="11" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>34</text>
+  <rect x="398" y="124" width="48" height="22" rx="4" fill="#ffffff" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="422" y="139" font-size="11" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>142</text>
+  <text x="395" y="164" font-size="10.5" fill="#59636e" text-anchor="middle">向主干注入原生动作监督</text>
+  <text x="395" y="177" font-size="10.5" fill="#59636e" text-anchor="middle">避免流匹配梯度污染语义</text>
+
+  <!-- Output 3: Continuous Action Chunk -->
+  <rect x="494" y="78" width="146" height="104" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.4"/>
+  <text x="567" y="98" font-size="12" font-weight="700" fill="#0d5e58" text-anchor="middle">连续动作块 a'</text>
+  <text x="567" y="114" font-size="10.5" fill="#0d5e58" text-anchor="middle">（训练 + 实时推理）</text>
+  <text x="567" y="134" font-size="11" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>a' ∈ R^(T × d)</text>
+  <text x="567" y="152" font-size="10.5" fill="#59636e" text-anchor="middle">关节 / 末端执行器空间</text>
+  <text x="567" y="168" font-size="10.5" fill="#0d5e58" text-anchor="middle">Beta 噪声调度流匹配</text>
+
+  <!-- Output 4: Future Video Latents (train only) -->
+  <rect x="650" y="78" width="140" height="104" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <text x="720" y="98" font-size="12" font-weight="700" fill="#5638a3" text-anchor="middle">未来视频 Latent I'</text>
+  <text x="720" y="114" font-size="10.5" fill="#5638a3" text-anchor="middle">（仅训练期）</text>
+  <text x="720" y="134" font-size="11" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>z_(t+1), z_(t+2)</text>
+  <text x="720" y="152" font-size="10.5" fill="#59636e" text-anchor="middle">强高噪声偏置调度</text>
+  <text x="720" y="168" font-size="10.5" fill="#59636e" text-anchor="middle">+ Video Self-Flow 损失</text>
+
+  <!-- Output 5: Distributional V & Q (train only) -->
+  <rect x="814" y="78" width="126" height="104" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <text x="877" y="98" font-size="12" font-weight="700" fill="#854b05" text-anchor="middle">分布价值 V / Q</text>
+  <text x="877" y="114" font-size="10.5" fill="#854b05" text-anchor="middle">（训练期在线计算）</text>
+  <text x="877" y="134" font-size="11" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>V^π, Q^π (TD)</text>
+  <text x="877" y="152" font-size="10.5" fill="#59636e" text-anchor="middle">实时输出连续分位数</text>
+  <text x="877" y="168" font-size="10.5" fill="#854b05" font-weight="600" text-anchor="middle">q ∈ [0, 1]</text>
+
+  <!-- Up arrows from experts to outputs -->
+  <path d="M166 218 V184" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <path d="M395 218 V184" fill="none" stroke="#6d4bc4" stroke-width="1.4" stroke-dasharray="4 2" marker-end="url(#arr-purple)"/>
+  <path d="M567 218 V184" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <path d="M720 218 V184" fill="none" stroke="#6d4bc4" stroke-width="1.4" stroke-dasharray="4 2" marker-end="url(#arr-purple)"/>
+  <path d="M877 218 V184" fill="none" stroke="#a15c07" stroke-width="1.4" stroke-dasharray="4 2" marker-end="url(#arr-amber)"/>
+
+  <!-- MIDDLE TIER: MoT Three Experts Container (y=218..408) -->
+  <!-- Expert 1: 8B VLM Backbone -->
+  <rect x="20" y="218" width="446" height="190" rx="8" fill="#edf4fc" stroke="#245da6" stroke-width="1.6"/>
+  <text x="36" y="241" font-size="13.5" font-weight="700" fill="#1b4b8a">专家 1：动作原生多模态 VLM 主干（8B）</text>
+  <text x="36" y="260" font-size="11.5" fill="#1c2128">初始化：Qwen3 8B 纯文本 LLM（非现成 VLM）+ 联合多模态动作原生预训练</text>
+
+  <!-- Inner sub-boxes inside Backbone -->
+  <rect x="34" y="272" width="204" height="122" rx="6" fill="#ffffff" stroke="#a7c4e5" stroke-width="1"/>
+  <text x="44" y="291" font-size="11.5" font-weight="700" fill="#1b4b8a">滑动窗口视觉记忆（SWA）</text>
+  <text x="44" y="309" font-size="11" fill="#59636e">• 视觉流：当前多视角 + 过去 5 帧</text>
+  <text x="44" y="325" font-size="11" fill="#59636e">  按 1 Hz 采样，滚动驱逐最旧帧</text>
+  <text x="44" y="341" font-size="11" fill="#1b4b8a" font-weight="600">• 固定前缀：任务提示 + 元数据</text>
+  <text x="44" y="357" font-size="11" fill="#1b4b8a" font-weight="600">  + 优势分位数全程常驻可见</text>
+  <text x="44" y="375" font-size="10.5" fill="#0d5e58">→ 每步视觉计算量恒为 O(1)</text>
+
+  <rect x="248" y="272" width="204" height="122" rx="6" fill="#ffffff" stroke="#a7c4e5" stroke-width="1"/>
+  <text x="258" y="291" font-size="11.5" font-weight="700" fill="#1b4b8a">多源混合数据联合预训练</text>
+  <text x="258" y="309" font-size="11" fill="#59636e">• 互联网图文 / 空间定位 / VQA</text>
+  <text x="258" y="325" font-size="11" fill="#59636e">• 第一人称人类视频 (含 EgoLAP)</text>
+  <text x="258" y="341" font-size="11" fill="#59636e">• 跨本体机器人轨迹与离散动作</text>
+  <text x="258" y="357" font-size="11" fill="#59636e">• 产出统一共享 KV Cache</text>
+  <text x="258" y="375" font-size="10.5" fill="#1b4b8a">→ 8B 泛化力压 Qwen3.6-27B</text>
+
+  <!-- Knowledge Insulation vertical barrier between Backbone and Experts -->
+  <line x1="480" y1="210" x2="480" y2="416" stroke="#b42318" stroke-width="2" stroke-dasharray="6 4"/>
+  <rect x="446" y="300" width="68" height="24" rx="12" fill="#fceeed" stroke="#b42318" stroke-width="1.2"/>
+  <text x="480" y="316" font-size="10.5" font-weight="700" fill="#911c13" text-anchor="middle">KI 隔断</text>
+
+  <!-- KV Cache arrow Backbone -> Generation Expert -->
+  <path d="M466 262 H493" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <text x="480" y="254" font-size="9.5" font-weight="700" fill="#1b4b8a" text-anchor="middle">KV</text>
+
+  <!-- Expert 2: Action & Video Generation Expert -->
+  <rect x="494" y="218" width="296" height="190" rx="8" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.6"/>
+  <text x="508" y="241" font-size="13.5" font-weight="700" fill="#0d5e58">专家 2：动作 &amp; 视频生成专家</text>
+  <text x="508" y="259" font-size="11" fill="#1c2128">独立权重 · 读主干 KV Cache（梯度不回传）</text>
+
+  <!-- Asymmetric Attention Mask mini diagram -->
+  <rect x="508" y="270" width="268" height="60" rx="6" fill="#ffffff" stroke="#9fd3cb" stroke-width="1"/>
+  <text x="518" y="287" font-size="11" font-weight="700" fill="#0d5e58">非对称注意力掩码（推理零视频开销）</text>
+  <rect x="520" y="296" width="96" height="24" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="568" y="312" font-size="10.5" font-weight="600" fill="#0d5e58" text-anchor="middle">动作块嵌入 a</text>
+  <rect x="664" y="296" width="102" height="24" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="715" y="312" font-size="10.5" font-weight="600" fill="#5638a3" text-anchor="middle">视频 latent v</text>
+  <!-- Video attends to Action (left-pointing arrow from v to a) -->
+  <path d="M664 303 H618" fill="none" stroke="#6d4bc4" stroke-width="1.4" marker-end="url(#arr-purple)"/>
+  <text x="641" y="299" font-size="9.5" font-weight="700" fill="#5638a3" text-anchor="middle">可看</text>
+  <!-- Action does NOT attend to Video -->
+  <path d="M618 315 H662" fill="none" stroke="#b42318" stroke-width="1.2" stroke-dasharray="2 2"/>
+  <text x="641" y="325" font-size="9.5" font-weight="700" fill="#911c13" text-anchor="middle">✕ 禁看</text>
+
+  <!-- Engineering bullets inside Generation Expert -->
+  <text x="508" y="348" font-size="10.5" fill="#1c2128">• 共享时间投影 + 每层零初始化偏移 → RMSNorm</text>
+  <text x="508" y="365" font-size="10.5" fill="#1c2128">• 共享时间原点 mRoPE + 可学习 per-view 嵌入</text>
+  <text x="508" y="382" font-size="10.5" fill="#59636e">  → 掉相机视角或变动作块长度不扰动其余位置</text>
+  <text x="508" y="398" font-size="10.5" fill="#0d5e58">• 推理时仅运行动作路径，丢弃 VAE 与视频 token</text>
+
+  <!-- KV Cache arrow across to Value Expert (overhead bus) -->
+  <path d="M466 232 H480 V206 H877 V217" fill="none" stroke="#a15c07" stroke-width="1.3" stroke-dasharray="4 2" marker-end="url(#arr-amber)"/>
+  <text x="790" y="201" font-size="10" font-weight="600" fill="#854b05" text-anchor="middle">共享主干 KV Cache（stop_gradient）</text>
+
+  <!-- Expert 3: Value Expert -->
+  <rect x="814" y="218" width="126" height="190" rx="8" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.5"/>
+  <text x="877" y="241" font-size="13" font-weight="700" fill="#854b05" text-anchor="middle">专家 3：价值专家</text>
+  <text x="877" y="259" font-size="10.5" fill="#59636e" text-anchor="middle">同主干在线联合训练</text>
+  <line x1="826" y1="268" x2="928" y2="268" stroke="#ebd1a0" stroke-width="1"/>
+  <text x="824" y="286" font-size="10.5" fill="#1c2128">• 分摊 8B 主干算力</text>
+  <text x="824" y="303" font-size="10.5" fill="#1c2128">• 共享上下文与配比</text>
+  <text x="824" y="320" font-size="10" fill="#854b05" font-weight="600">• 分布 TD 学 V 与 Q</text>
+  <text x="824" y="337" font-size="10" fill="#1c2128">• 即时算动作分位数</text>
+  <text x="824" y="356" font-size="10" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>q → 1: 近最优</text>
+  <text x="824" y="372" font-size="10" fill="#59636e" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>q = 0: 纯 BC</text>
+  <text x="877" y="395" font-size="9.5" fill="#854b05" text-anchor="middle">替代 π*₀.₆ 离线阶段</text>
+
+  <!-- BOTTOM INPUT TIER (y=446..584) -->
+  <!-- Input 1: Vision Encoder (from scratch ViT-g/16) -->
+  <rect x="20" y="446" width="236" height="136" rx="7" fill="#ffffff" stroke="#245da6" stroke-width="1.2"/>
+  <text x="34" y="467" font-size="12.5" font-weight="700" fill="#1b4b8a">视觉编码器：ViT-g/16 (NaViT)</text>
+  <text x="34" y="484" font-size="11" fill="#911c13" font-weight="600">完全从零训练 · 可变分辨率打包</text>
+  <text x="34" y="502" font-size="10.5" fill="#1c2128">五大联合预训练目标：</text>
+  <text x="34" y="518" font-size="10.5" fill="#59636e">1. 图文对比 + 图像描述 (CoCa)</text>
+  <text x="34" y="534" font-size="10.5" fill="#59636e">2. 动作监督 (ℓ₁ 预测 + 动作对比)</text>
+  <text x="34" y="550" font-size="10.5" fill="#59636e">3. 物体 BBox / 关键点 Grounding</text>
+  <text x="34" y="566" font-size="10.5" fill="#59636e">4. 稠密几何 (深度 / 法线 / 分割)</text>
+
+  <!-- Input 2: Task Prompt + State + Metadata + Advantage -->
+  <rect x="268" y="446" width="214" height="136" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1.2"/>
+  <text x="282" y="467" font-size="12.5" font-weight="700" fill="#1c2128">多模态指令与条件前缀</text>
+  <text x="282" y="486" font-size="10.5" fill="#59636e">• 复杂自然语言任务提示 l</text>
+  <text x="282" y="503" font-size="10.5" fill="#59636e">• 机器人本体状态 s（关节/末端）</text>
+  <text x="282" y="520" font-size="10.5" fill="#59636e">• 上一轮 &lt;plan&gt; 与 &lt;memory&gt;</text>
+  <rect x="280" y="530" width="190" height="42" rx="5" fill="#fdf5e6" stroke="#d9a441" stroke-width="1"/>
+  <text x="290" y="547" font-size="10.5" font-weight="700" fill="#854b05">可操控元数据 + 优势条件：</text>
+  <text x="290" y="563" font-size="10.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>quality · speed · adv p90</text>
+
+  <!-- Input 3: Flow Noise + Video VAE -->
+  <rect x="494" y="446" width="296" height="136" rx="7" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="508" y="467" font-size="12.5" font-weight="700" fill="#0d5e58">生成专家输入（噪声 + 冻结视频 VAE）</text>
+  <rect x="508" y="479" width="128" height="90" rx="5" fill="#e8f6f4" stroke="#9fd3cb" stroke-width="1"/>
+  <text x="572" y="497" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">动作流噪声 ε_a</text>
+  <text x="572" y="514" font-size="10.5" fill="#59636e" text-anchor="middle">训练+推理均输入</text>
+  <text x="572" y="531" font-size="10.5" fill="#59636e" text-anchor="middle">经多步 ODE 积分</text>
+  <text x="572" y="547" font-size="10.5" fill="#0d5e58" text-anchor="middle">流向连续动作块 a'</text>
+
+  <rect x="646" y="479" width="132" height="90" rx="5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1" stroke-dasharray="4 2"/>
+  <text x="712" y="497" font-size="11" font-weight="700" fill="#5638a3" text-anchor="middle">冻结视频 VAE + ε_v</text>
+  <text x="712" y="514" font-size="10.5" fill="#5638a3" text-anchor="middle">（仅训练期启用）</text>
+  <text x="712" y="531" font-size="10.5" fill="#59636e" text-anchor="middle">编码历史/未来视频</text>
+  <text x="712" y="547" font-size="10.5" fill="#59636e" text-anchor="middle">为时空压缩 latent</text>
+
+  <!-- Feedback loop box: Value Expert -> Train-time Advantage Conditioning -->
+  <rect x="814" y="446" width="126" height="136" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="877" y="467" font-size="12" font-weight="700" fill="#854b05" text-anchor="middle">在线 RL 闭环</text>
+  <text x="824" y="488" font-size="10.5" fill="#1c2128">训练期由价值专家</text>
+  <text x="824" y="504" font-size="10.5" fill="#1c2128">实时估算轨迹优势</text>
+  <text x="824" y="520" font-size="10.5" fill="#1c2128">分位数 q，回填至</text>
+  <text x="824" y="536" font-size="10.5" fill="#1c2128">输入优势条件；</text>
+  <text x="824" y="556" font-size="10.5" fill="#854b05" font-weight="600">推理期直接设高分位</text>
+  <text x="824" y="572" font-size="10.5" fill="#854b05" font-weight="600">抽取近最优策略</text>
+
+  <!-- Up arrows from Inputs to Experts -->
+  <path d="M138 446 V410" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <path d="M375 446 V410" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <path d="M572 446 V410" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <path d="M712 446 V410" fill="none" stroke="#6d4bc4" stroke-width="1.4" stroke-dasharray="4 2" marker-end="url(#arr-purple)"/>
+
+  <!-- Feedback arrow from Value loop back to Advantage conditioning (clean single bottom bus) -->
+  <path d="M877 582 V603 H818" fill="none" stroke="#a15c07" stroke-width="1.4" stroke-dasharray="5 3"/>
+  <rect x="546" y="592" width="272" height="22" rx="11" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="682" y="607" font-size="10.5" font-weight="600" fill="#854b05" text-anchor="middle">训练期在线分位数优势反馈 q ∈ [0, 1]</text>
+  <path d="M546 603 H375 V584" fill="none" stroke="#a15c07" stroke-width="1.4" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
+
+  <!-- Footer Summary Bar -->
+  <rect x="20" y="624" width="920" height="40" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="649" font-size="11" fill="#1c2128"><tspan font-weight="700" fill="#1b4b8a">架构要点：</tspan>(l', a', I') = π((l, s, I)₁:ₙ) · 主干吸收语义与离散动作梯度 (KI) · 双专家共享主干 KV，训练密监督、推理零冗余</text>
+</svg>
