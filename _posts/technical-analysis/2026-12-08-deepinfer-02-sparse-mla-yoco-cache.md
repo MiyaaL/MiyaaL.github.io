@@ -7,7 +7,7 @@ math: true
 mermaid: false
 ---
 
-在[上一篇](/blog/2026/12/08/deepinfer-01-overview-codesign/)中，我们从系统全局梳理了 DeepSeek-V4.1-Flash 与 `deepseek-ai/deepinfer`（本文基线为 `main` 分支 commit `68f0edb`）的软硬协同框架。本文聚焦推理引擎中最直接决定 1M 上下文可行性的核心子系统：**注意力计算路径与双层缓存架构**。
+在[上一篇](https://miyaal.github.io/blog/2026/12/08/deepinfer-01-overview-codesign/)中，我们从系统全局梳理了 DeepSeek-V4.1-Flash 与 `deepseek-ai/deepinfer`（本文基线为 `main` 分支 commit `68f0edb`）的软硬协同框架。本文聚焦推理引擎中最直接决定 1M 上下文可行性的核心子系统：**注意力计算路径与双层缓存架构**。
 
 在百万 token 上下文下，标准 Transformer 推理同时撞上三堵墙：显存与带宽墙（KV Cache 体积随层数和长度线性爆炸）、Prefill 算力墙（即便有前缀缓存，未命中后缀仍需穿过全部层），以及状态持久化矛盾（滑窗注意力 SWA 依赖精确的局部窗口状态，却不能与 72 小时至 7 天的跨请求前缀缓存互相拖累）。DeepInfer 并没有在单一维度上做修补，而是把 C2 压缩、跨层拓扑共享、FP4 Indexer 候选块级联、FlashMLA 融合投影、YOCO Bounded Replay 以及 Paged Block / Fixed-Slot State 双池存储编织成一套自洽的工程体系。
 
@@ -234,4 +234,4 @@ const size_t request = round_up_page_size(
 
 ---
 
-回顾全篇，DeepInfer 在注意力与缓存层面呈现出极强的纵深协同：C2 压缩、跨层共享与 FP4 量化把 1M 上下文的 KV 压到每 token 891 B；L20 候选块级联为解码器后段带来 64 倍索引剪枝；YOCO Bounded Replay 把解码器 Prefill 计算量砍半并保证与全量掩码逐位等价；双层缓存与 128-token 落盘契约则把 72 小时 3FS 持久化与易失的 SWA 局部状态彻底解耦。这套机制在 Prefill 末端与 Decode 步中留下的紧凑特征与回退余量，将直接服务于下一篇——[DeepInfer 源码解析 03：DSpark / DFlash 并行投机解码与变长验证](/blog/2026/12/08/deepinfer-03-dflash-varlen-specdec/)。
+回顾全篇，DeepInfer 在注意力与缓存层面呈现出极强的纵深协同：C2 压缩、跨层共享与 FP4 量化把 1M 上下文的 KV 压到每 token 891 B；L20 候选块级联为解码器后段带来 64 倍索引剪枝；YOCO Bounded Replay 把解码器 Prefill 计算量砍半并保证与全量掩码逐位等价；双层缓存与 128-token 落盘契约则把 72 小时 3FS 持久化与易失的 SWA 局部状态彻底解耦。这套机制在 Prefill 末端与 Decode 步中留下的紧凑特征与回退余量，将直接服务于下一篇——[DeepInfer 源码解析 03：DSpark / DFlash 并行投机解码与变长验证](https://miyaal.github.io/blog/2026/12/08/deepinfer-03-dflash-varlen-specdec/)。

@@ -7,7 +7,7 @@ math: true
 mermaid: false
 ---
 
-[上一篇](/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)讨论了 DeepInfer 在单引擎层面如何用零开销调度（ZOS）、CUDA Graph 与批不变算子消除主机空泡和数值抖动。当 DeepSeek-V4.1-Flash 部署到 64 至 128 卡超节点集群后，端到端性能的决定因素迅速转向跨卡并行拓扑、MoE 通信融合、专家负载偏斜以及超长序列切分。
+[上一篇](https://miyaal.github.io/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)讨论了 DeepInfer 在单引擎层面如何用零开销调度（ZOS）、CUDA Graph 与批不变算子消除主机空泡和数值抖动。当 DeepSeek-V4.1-Flash 部署到 64 至 128 卡超节点集群后，端到端性能的决定因素迅速转向跨卡并行拓扑、MoE 通信融合、专家负载偏斜以及超长序列切分。
 
 本文以 `deepseek-ai/deepinfer`（`main` 分支，commit `68f0edb`）为基线，沿着**并行拓扑 → MoE 双执行后端 → 全设备在线 EPLB → Zigzag Mirror-CP 协同**四条主线，解析 DeepInfer 面向超节点的分布式工程实现。
 
@@ -228,5 +228,5 @@ DeepInfer 的超节点并行与均衡体系贯穿一条一致的工程主线：*
 
 文中已多处触及 SM100 GPU 与 Ascend 950DT NPU 在对称显存、UDMA 链路与算子实现上的差异。系列终章将系统拆解 DeepInfer 的多硬件后端抽象、TileLang 算子生态与性能剖析体系：
 
-- 上一篇：[DeepInfer 源码解析 04：零开销调度、三层图捕获与确定性采样](/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)
-- 下一篇：[DeepInfer 源码解析 06：多硬件抽象、TileLang 算子生态与 Profiling 体系](/blog/2026/12/08/deepinfer-06-multi-hardware-tilelang-profiling/)
+- 上一篇：[DeepInfer 源码解析 04：零开销调度、三层图捕获与确定性采样](https://miyaal.github.io/blog/2026/12/08/deepinfer-04-zos-graphs-determinism/)
+- 下一篇：[DeepInfer 源码解析 06：多硬件抽象、TileLang 算子生态与 Profiling 体系](https://miyaal.github.io/blog/2026/12/08/deepinfer-06-multi-hardware-tilelang-profiling/)

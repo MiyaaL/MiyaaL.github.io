@@ -7,7 +7,7 @@ math: true
 mermaid: false
 ---
 
-本篇是 DeepInfer（基于 `deepseek-ai/deepinfer` 仓库 `main` 分支 commit `68f0edb`）源码深度解析系列的第四篇。在[第三篇](/blog/2026/12/08/deepinfer-03-dflash-varlen-specdec/)中，我们拆解了 DFlash 投机草稿模型与基于置信度的动态变长验证；而在下一篇[第五篇](/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/)中，我们将转向集群级的 Wide-EP、Mega-MoE 与 Mirror-CP。在此之前，决定单实例有效算力上限的核心矛盾必须先被拆解：**当稀疏注意力与投机解码将单步计算压入毫秒级后，CPU 调度、元数据构建、H2D 拷贝、采样同步与结构化约束往往反超 GPU 计算成为新的性能墙**。
+本篇是 DeepInfer（基于 `deepseek-ai/deepinfer` 仓库 `main` 分支 commit `68f0edb`）源码深度解析系列的第四篇。在[第三篇](https://miyaal.github.io/blog/2026/12/08/deepinfer-03-dflash-varlen-specdec/)中，我们拆解了 DFlash 投机草稿模型与基于置信度的动态变长验证；而在下一篇[第五篇](https://miyaal.github.io/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/)中，我们将转向集群级的 Wide-EP、Mega-MoE 与 Mirror-CP。在此之前，决定单实例有效算力上限的核心矛盾必须先被拆解：**当稀疏注意力与投机解码将单步计算压入毫秒级后，CPU 调度、元数据构建、H2D 拷贝、采样同步与结构化约束往往反超 GPU 计算成为新的性能墙**。
 
 更棘手的是，「极致异步流水」与「比特级批不变确定性（Batch-Invariant）」通常互相掣肘：隐藏主机延迟需要调度提前于采样下发，而确定性往往伴随着禁用融合核、插入同步点或难以规避的浮点拒绝采样误差。本文基于 `68f0edb` 源码，系统剖析 DeepInfer 运行时的四根支柱：统一 Decode + Prefill 零开销调度（ZOS）、三层共享池图捕获与 `MappedHostMemoryTensor`、全栈批不变推理与定点数二叉树耦合拒绝采样，以及 NUMA 隔离的异步投机感知结构化输出。
 
@@ -199,4 +199,4 @@ $$
 
 DeepInfer 的极致运行时把四套看似独立的技术拧成了一根绳：**统一 ZOS** 以四阶段异步流水和 GPU 就地元数据修正消除了主机气泡；**三层共享池图捕获与 `MappedHostMemoryTensor`** 让主模型、目标验证与 DFlash 草稿在同一显存池上无拷贝连续回放；**`DEEPINFER_BATCH_INVARIANT` 与定点数二叉树耦合拒绝采样** 在不牺牲吞吐的前提下守住了比特级确定性；**NUMA 隔离、可回滚的条件 Bitmask** 则让结构化输出平滑嵌入了投机与图执行体系。
 
-至此，单引擎实例的内部架构已全部展开。下一篇[DeepInfer 源码解析 05：Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP](/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/)将把视角放大到多机多卡，拆解 DeepInfer 如何在大规模专家并行与长上下文并行下压榨集群互联带宽。
+至此，单引擎实例的内部架构已全部展开。下一篇[DeepInfer 源码解析 05：Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP](https://miyaal.github.io/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/)将把视角放大到多机多卡，拆解 DeepInfer 如何在大规模专家并行与长上下文并行下压榨集群互联带宽。

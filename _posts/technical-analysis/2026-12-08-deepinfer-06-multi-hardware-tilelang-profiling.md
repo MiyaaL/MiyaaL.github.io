@@ -7,7 +7,7 @@ math: true
 mermaid: false
 ---
 
-本篇是 DeepInfer（`deepseek-ai/deepinfer`，主线基线 `main` commit `68f0edb`，前瞻章节基于 `origin/nv-dev` commit `78f57c1`）六篇架构剖析系列的终章。在前五篇中，我们从[DeepInfer 源码解析 01：架构全景与 DeepSeek-V4.1-Flash 算法-系统协同](/blog/2026/12/08/deepinfer-01-overview-codesign/)出发，依次拆解了 Sparse MLA 与 YOCO 双层缓存、DSpark / DFlash 并行投机解码、零开销异步调度，以及上一篇[DeepInfer 源码解析 05：Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP](/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/)。
+本篇是 DeepInfer（`deepseek-ai/deepinfer`，主线基线 `main` commit `68f0edb`，前瞻章节基于 `origin/nv-dev` commit `78f57c1`）六篇架构剖析系列的终章。在前五篇中，我们从[DeepInfer 源码解析 01：架构全景与 DeepSeek-V4.1-Flash 算法-系统协同](https://miyaal.github.io/blog/2026/12/08/deepinfer-01-overview-codesign/)出发，依次拆解了 Sparse MLA 与 YOCO 双层缓存、DSpark / DFlash 并行投机解码、零开销异步调度，以及上一篇[DeepInfer 源码解析 05：Wide-EP、Mega-MoE、在线 EPLB 与 Mirror-CP](https://miyaal.github.io/blog/2026/12/08/deepinfer-05-wide-ep-mega-moe-eplb/)。
 
 当同一套推理框架需要同时跑满 NVIDIA SM100 GPU 与 Huawei Ascend 950DT NPU，并支撑单集群日均 155 万亿 token 的线上吞吐时，真正的工程分水岭在于：**如何在不退化成满屏 `if is_npu:` 分支的前提下，依然把两类异构芯片的微架构特性榨干？** 在整个 `deepinfer/` Python 包中，`is_npu` 仅有 22 处调用点（分布在 13 个文件内）。本文将系统拆解支撑这一结果的五层多硬件抽象、TileLang 与底层算子库的分工边界、Ascend 950DT 的全栈优化、工业级无失真 Profiling 与四级回归体系，以及 `origin/nv-dev` 分支上围绕 SM120 Blackwell 的最新演进。
 
@@ -158,4 +158,4 @@ $$
 - **72 小时级 KVStore 与 3FS 接入接口**：线上系统通过 3FS（10+2 EC、约 100 PiB SSD、Agent 72h / Chatbot 7d TTL）配合 GDR 异步 swap-in 与 400G VLAN 跨机 SWA 拉取实现长窗缓存复用；若后续开放标准化 KVStore connector，将补齐开源离线引擎到完整云服务的最后一块拼图。
 - **多硬件特性收敛与新模型演进**：包括 `nv-dev` 合并回 `main`、Ascend 端补齐 Engram Host Offload 与 `CUDAGraphTimer` 设备原语，以及借助现有的五层抽象与能力表架构承接下一代 DeepSeek 模型与异构芯片家族。
 
-至此，DeepInfer 六篇系列解析全部完结。从[第一篇的软硬协同全景](/blog/2026/12/08/deepinfer-01-overview-codesign/)到本篇的多硬件生态与工业级验证闭环，DeepInfer 展示了一条极其克制且务实的系统工程主线：**一切复杂性只在边界处消化，核心热路径只保留贴近物理硬件的最小抽象。**
+至此，DeepInfer 六篇系列解析全部完结。从[第一篇的软硬协同全景](https://miyaal.github.io/blog/2026/12/08/deepinfer-01-overview-codesign/)到本篇的多硬件生态与工业级验证闭环，DeepInfer 展示了一条极其克制且务实的系统工程主线：**一切复杂性只在边界处消化，核心热路径只保留贴近物理硬件的最小抽象。**
