@@ -321,7 +321,7 @@ test("article tables get scrollable wrappers and wide-column sizing classes", ()
   assert.strictEqual(wideWrap.classList.contains("is-scrolled-left"), true);
 });
 
-test("the contents rail sits on the left and the reading column centers in the remaining space", () => {
+test("the contents rail and reading column sit in one centered left-TOC container", () => {
   const css = read("assets/css/post.css").replace(/\/\*[\s\S]*?\*\//g, "");
   const rule = (selector) => {
     const match = css.match(new RegExp("(?:^|\\})\\s*" + selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\{([^}]*)\\}"));
@@ -333,9 +333,10 @@ test("the contents rail sits on the left and the reading column centers in the r
   assert.match(rule(".post-toc"), /grid-column:\s*1/);
   assert.match(rule(".post-toc"), /max-height:\s*calc\(100vh - \d+px\)/);
   assert.match(rule(".post-toc"), /overflow-y:\s*auto/);
+  assert.match(rule(".post-body.has-post-toc"), /var\(--content-width\)/);
   assert.match(rule(".post-main"), /grid-column:\s*2/);
-  assert.match(rule(".post-main"), /justify-self:\s*center/);
-  assert.match(rule(".post:has(.post-body.has-post-toc) .post-header.post-container"), /justify-content:\s*center/);
+  assert.match(rule(".post-main"), /max-width:\s*var\(--reading-width\)/);
+  assert.match(rule(".post:has(.post-body.has-post-toc) .post-header.post-container"), /padding-left:\s*calc\(/);
   assert.doesNotMatch(css, /\.post-toc-panel\s*\{[^}]*position:\s*sticky/);
   const narrowStart = css.indexOf("@media (max-width: 1240px)");
   assert.notStrictEqual(narrowStart, -1, "narrow TOC media query exists");
