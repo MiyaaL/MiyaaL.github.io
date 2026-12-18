@@ -173,31 +173,26 @@
 
 .post {
   --post-toc-width: 260px;
-  --post-toc-gap: 36px;
-  --post-side-pad: 24px;
+  --post-toc-gap: 60px;
 }
 
 .post-container {
   max-width: var(--reading-width);
 }
 
-/* Posts: when a left contents rail is active on wide viewports, slice off the
-   rail on the left edge and center both the header and reading column inside
-   the remaining horizontal space. */
+/* Posts: with a left contents rail, the whole 2-column block sits centered in
+   the site container (--content-width = 260px rail + 60px gap + 1000px body)
+   so the rail aligns with the header brand and the body aligns with the right
+   edge of the header nav without leaving an empty canyon on wide monitors. */
 .post-header.post-container {
   width: min(calc(100% - 40px), var(--reading-width));
   max-width: none;
 }
 
 .post:has(.post-body.has-post-toc) .post-header.post-container {
-  display: grid;
-  width: 100%;
+  width: min(calc(100% - 40px), var(--content-width));
   max-width: none;
-  padding-right: var(--post-side-pad);
-  padding-left: calc(var(--post-side-pad) + var(--post-toc-width) + var(--post-toc-gap));
-  grid-template-columns: minmax(0, var(--reading-width));
-  justify-content: center;
-  justify-items: start;
+  padding-left: calc(var(--post-toc-width) + var(--post-toc-gap));
 }
 
 .post-header.post-container > * {
@@ -842,13 +837,12 @@
   max-width: var(--reading-width);
 }
 
-/* Contents rail pinned to the left edge of the page; the reading column is
-   centered inside the remaining horizontal space to its right. */
+/* Contents rail on the left and reading column on the right, centered as one
+   unified block inside --content-width with a fixed 60px gutter between them. */
 .post-body.has-post-toc {
   display: grid;
-  width: 100%;
+  width: min(calc(100% - 40px), var(--content-width));
   max-width: none;
-  padding-inline: var(--post-side-pad);
   grid-template-columns: var(--post-toc-width) minmax(0, 1fr);
   column-gap: var(--post-toc-gap);
   align-items: start;
@@ -856,10 +850,10 @@
 
 .post-main {
   min-width: 0;
-  width: min(100%, var(--reading-width));
+  width: 100%;
+  max-width: var(--reading-width);
   grid-column: 2;
   grid-row: 1;
-  justify-self: center;
 }
 
 /* The rail is the sticky box and sits directly in the grid, so it can travel
@@ -1000,9 +994,7 @@
 
 @media (max-width: 1240px) {
   .post:has(.post-body.has-post-toc) .post-header.post-container {
-    display: block;
     width: min(calc(100% - 40px), var(--reading-width));
-    padding-right: 0;
     padding-left: 0;
   }
 
@@ -1011,7 +1003,6 @@
     flex-direction: column;
     width: min(calc(100% - 40px), var(--reading-width));
     max-width: none;
-    padding-inline: 0;
     gap: 0;
   }
 
@@ -1095,19 +1086,17 @@
   }
 
   .post:has(.post-body.has-post-toc) .post-header.post-container {
-    display: block;
     width: 100%;
-    padding-right: 0;
     padding-left: 0;
   }
 
   .post-body.has-post-toc {
     display: block;
     width: auto;
-    padding-inline: 0;
   }
 
   .post-main {
     width: 100%;
+    max-width: none;
   }
 }
