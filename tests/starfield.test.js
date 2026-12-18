@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { JSDOM } = require("jsdom");
-const { stubCanvas, stubFrames, stubMedia } = require("./helpers/browser-stubs.js");
+const { stubCanvas, stubFrames, stubMedia, stubTimers } = require("./helpers/browser-stubs.js");
 
 const ROOT = path.join(__dirname, "..");
 const SOURCE = fs.readFileSync(path.join(ROOT, "assets/js/starfield.js"), "utf8");
@@ -23,16 +23,7 @@ function page(options) {
   Object.defineProperty(window, "innerHeight", { value: settings.height, writable: true, configurable: true });
   Object.defineProperty(window, "scrollY", { value: 0, writable: true, configurable: true });
 
-  const timers = new Map();
-  let nextTimer = 1;
-  window.setTimeout = (fn, delay) => {
-    const id = nextTimer;
-    nextTimer += 1;
-    timers.set(id, { fn, delay });
-    return id;
-  };
-  window.clearTimeout = (id) => { timers.delete(id); };
-
+  const timers = stubTimers(window);
   stubMedia(window, [[/reduced-motion/, settings.reduced]]);
   const calls = stubCanvas(window);
   const frames = stubFrames(window, 1000);
@@ -47,16 +38,13 @@ function page(options) {
   window.eval(SOURCE);
 
   return {
-    window, calls, timers,
+    window, calls,
+    pendingTimers: timers.pending,
+    flushTimers: timers.flush,
     tick: frames.tick,
     pendingFrames: frames.pending,
     moonReads: () => moonReads,
-    resetMoonReads: () => { moonReads = 0; },
-    flushTimers: () => {
-      const pending = Array.from(timers.values());
-      timers.clear();
-      pending.forEach((entry) => entry.fn());
-    }
+    resetMoonReads: () => { moonReads = 0; }
   };
 }
 
@@ -79,12 +67,12 @@ test("starfield pauses animation during active resize and resumes after debounce
   view.window.innerWidth = 1440;
   view.window.dispatchEvent(new view.window.Event("resize"));
   assert.strictEqual(view.pendingFrames(), 0, "animation pauses immediately while dragging the window");
-  assert.strictEqual(view.timers.size, 1);
+  assert.strictEqual(view.pendingTimers(), 1);
 
   view.window.innerWidth = 1380;
   view.window.dispatchEvent(new view.window.Event("resize"));
   assert.strictEqual(view.pendingFrames(), 0);
-  assert.strictEqual(view.timers.size, 1, "rapid resizes coalesce into a single timer");
+  assert.strictEqual(view.pendingTimers(), 1, "rapid resizes coalesce into a single timer");
 
   view.flushTimers();
   assert.strictEqual(view.pendingFrames(), 1, "animation resumes once resize settles");
