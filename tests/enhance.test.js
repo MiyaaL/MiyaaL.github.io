@@ -26,6 +26,8 @@ function page(options) {
       <div class="language-cpp highlighter-rouge"><div class="highlight"><pre class="highlight"><code>${longCode}\n</code></pre></div></div>
       <pre><code>plain</code></pre>
       <pre><code class="language-mermaid">graph TD</code></pre>
+      <table id="narrow-table"><thead><tr><th>Key</th><th>Value</th><th>Note</th></tr></thead><tbody><tr><td>a</td><td>1</td><td>short</td></tr></tbody></table>
+      <table id="wide-table"><thead><tr><th>Model</th><th>Date</th><th>Backbone</th><th>Setup</th><th>Score</th><th>Notes</th></tr></thead><tbody><tr><td>pi1</td><td>2026.12</td><td>Qwen3 8B language-only initialization with from-scratch ViT-g/16</td><td>Unseen cluttered rooms</td><td>83.6</td><td>Long multi-phrase description exceeding twenty four characters cleanly</td></tr></tbody></table>
     </div></article>` : "";
   const dom = new JSDOM(`<!doctype html><html data-theme="dark"><body>
     <a class="series-card" id="card" href="/courses/" data-spotlight><span id="card-title">Series</span></a>
@@ -107,6 +109,128 @@ test("article images open in a lightbox and give focus back on close", () => {
   assert.strictEqual(key.defaultPrevented, true);
 });
 
+test("lightbox supports mouse-wheel zoom, drag-to-pan, keyboard zoom, and clean reset", () => {
+  const view = page();
+  const { window } = view;
+  Object.defineProperty(window, "innerWidth", { value: 1000, configurable: true });
+  Object.defineProperty(window, "innerHeight", { value: 800, configurable: true });
+
+  const figure = view.$("#figure");
+  figure.click();
+  const dialog = view.$("dialog.lightbox");
+  const large = dialog.querySelector(".lightbox-image");
+  const zoomReset = dialog.querySelector(".lightbox-zoom");
+  const closeButton = dialog.querySelector(".lightbox-close");
+
+  let currentScale = 1;
+  let currentTx = 0;
+  let currentTy = 0;
+  function syncGeom() {
+    const match = large.style.transform.match(/translate3d\(([-\d.]+)px,\s*([-\d.]+)px,\s*0(?:px)?\)\s*scale\(([-\d.]+)\)/);
+    if (match) {
+      currentTx = Number(match[1]);
+      currentTy = Number(match[2]);
+      currentScale = Number(match[3]);
+    } else {
+      currentTx = 0;
+      currentTy = 0;
+      currentScale = 1;
+    }
+  }
+  large.getBoundingClientRect = () => {
+    syncGeom();
+    const w = 900 * currentScale;
+    const h = 700 * currentScale;
+    return {
+      left: 500 + currentTx - w / 2,
+      top: 400 + currentTy - h / 2,
+      width: w,
+      height: h
+    };
+  };
+
+  assert.strictEqual(zoomReset.hidden, true, "zoom indicator stays hidden at 100%");
+  assert.strictEqual(dialog.classList.contains("is-zoomed"), false);
+
+  // Wheel up zooms in and prevents background scroll.
+  const wheelIn = new window.WheelEvent("wheel", {
+    deltaY: -120,
+    clientX: 700,
+    clientY: 400,
+    bubbles: true,
+    cancelable: true
+  });
+  dialog.dispatchEvent(wheelIn);
+  assert.strictEqual(wheelIn.defaultPrevented, true);
+  syncGeom();
+  assert.ok(currentScale > 1.25 && currentScale < 1.35, "wheel up zooms smoothly in");
+  assert.ok(currentTx < 0, "zooming right of center shifts image left to anchor cursor");
+  assert.strictEqual(dialog.classList.contains("is-zoomed"), true);
+  assert.strictEqual(zoomReset.hidden, false);
+  assert.strictEqual(zoomReset.textContent, Math.round(currentScale * 100) + "%");
+
+  // Zoom in strongly to test upper bound clamp (600%).
+  for (let i = 0; i < 20; i += 1) {
+    dialog.dispatchEvent(new window.WheelEvent("wheel", { deltaY: -200, clientX: 500, clientY: 400, bubbles: true, cancelable: true }));
+  }
+  syncGeom();
+  assert.strictEqual(currentScale, 6, "zoom clamps at 6x");
+  assert.strictEqual(zoomReset.textContent, "600%");
+
+  // Dragging pans the zoomed image and does not close on trailing click.
+  const startTx = currentTx;
+  const startTy = currentTy;
+  const down = new window.Event("pointerdown", { bubbles: true, cancelable: true });
+  Object.assign(down, { button: 0, pointerId: 1, clientX: 400, clientY: 300 });
+  large.dispatchEvent(down);
+  assert.strictEqual(dialog.classList.contains("is-dragging"), true);
+
+  const move = new window.Event("pointermove", { bubbles: true });
+  Object.assign(move, { pointerId: 1, clientX: 480, clientY: 350 });
+  dialog.dispatchEvent(move);
+  syncGeom();
+  assert.ok(Math.abs(currentTx - (startTx + 80)) < 0.2);
+  assert.ok(Math.abs(currentTy - (startTy + 50)) < 0.2);
+
+  const up = new window.Event("pointerup", { bubbles: true });
+  Object.assign(up, { pointerId: 1, clientX: 480, clientY: 350 });
+  dialog.dispatchEvent(up);
+  assert.strictEqual(dialog.classList.contains("is-dragging"), false);
+
+  large.click();
+  assert.strictEqual(dialog.hasAttribute("open"), true, "dragging then clicking image keeps lightbox open");
+
+  // Double-clicking the zoomed image resets zoom back to 100% without closing.
+  large.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+  syncGeom();
+  assert.strictEqual(currentScale, 1);
+  assert.strictEqual(zoomReset.hidden, true);
+  assert.strictEqual(dialog.hasAttribute("open"), true);
+
+  // Keyboard + / - / 0 control zoom while open.
+  dialog.dispatchEvent(new window.KeyboardEvent("keydown", { key: "+", bubbles: true, cancelable: true }));
+  syncGeom();
+  assert.strictEqual(currentScale, 1.25);
+  zoomReset.click();
+  syncGeom();
+  assert.strictEqual(currentScale, 1, "clicking the zoom pill resets to 100%");
+
+  // Wheel down past 1x clamps cleanly at 100%.
+  dialog.dispatchEvent(new window.WheelEvent("wheel", { deltaY: -120, clientX: 500, clientY: 400, bubbles: true, cancelable: true }));
+  dialog.dispatchEvent(new window.WheelEvent("wheel", { deltaY: 240, clientX: 500, clientY: 400, bubbles: true, cancelable: true }));
+  syncGeom();
+  assert.strictEqual(currentScale, 1);
+  assert.strictEqual(dialog.classList.contains("is-zoomed"), false);
+
+  // Closing while zoomed resets transform so the next open starts fresh at 100%.
+  dialog.dispatchEvent(new window.KeyboardEvent("keydown", { key: "+", bubbles: true, cancelable: true }));
+  assert.strictEqual(dialog.classList.contains("is-zoomed"), true);
+  closeButton.click();
+  assert.strictEqual(dialog.hasAttribute("open"), false);
+  assert.strictEqual(dialog.classList.contains("is-zoomed"), false);
+  assert.strictEqual(large.style.transform, "");
+});
+
 test("code blocks get a header with the language and the copy button", () => {
   const view = page();
   const headers = view.$$(".code-header");
@@ -162,7 +286,42 @@ test("the spotlight follows the mouse over a card and switches off elsewhere", (
   assert.strictEqual(coarse.$("#card").classList.contains("is-spotlit"), false);
 });
 
-test("the contents rail itself is the sticky element", () => {
+test("article tables get scrollable wrappers and wide-column sizing classes", () => {
+  const view = page();
+  const narrow = view.$("#narrow-table");
+  const wide = view.$("#wide-table");
+
+  const narrowWrap = narrow.parentNode;
+  const wideWrap = wide.parentNode;
+  assert.ok(narrowWrap.classList.contains("table-wrap"));
+  assert.strictEqual(narrowWrap.classList.contains("is-wide"), false, "3-column tables stay unflagged");
+  assert.ok(wideWrap.classList.contains("table-wrap"));
+  assert.ok(wideWrap.classList.contains("is-wide"), "5+ column tables get wide sizing hints");
+
+  const wideRowCells = Array.from(wide.querySelectorAll("tbody tr td"));
+  assert.strictEqual(wideRowCells[0].className, "", "first column is reserved for row headers");
+  assert.ok(wideRowCells[1].classList.contains("col-compact"), "short values stay single-line");
+  assert.ok(wideRowCells[2].classList.contains("col-prose"), "long text columns get generous min-width");
+  assert.ok(wideRowCells[3].classList.contains("col-medium"), "medium text columns get medium min-width");
+  assert.ok(wideRowCells[4].classList.contains("col-compact"));
+  assert.ok(wideRowCells[5].classList.contains("col-prose"));
+
+  Object.defineProperty(wideWrap, "clientWidth", { value: 900, configurable: true });
+  Object.defineProperty(wideWrap, "scrollWidth", { value: 1400, configurable: true });
+  wideWrap.scrollLeft = 0;
+  view.window.dispatchEvent(new view.window.Event("resize"));
+  assert.strictEqual(wideWrap.classList.contains("is-overflowing"), true);
+  assert.strictEqual(wideWrap.classList.contains("is-scrolled-left"), false);
+  assert.strictEqual(wideWrap.tabIndex, 0);
+  assert.strictEqual(wideWrap.getAttribute("role"), "region");
+  assert.strictEqual(wideWrap.getAttribute("aria-label"), "Scrollable table");
+
+  wideWrap.scrollLeft = 48;
+  wideWrap.dispatchEvent(new view.window.Event("scroll"));
+  assert.strictEqual(wideWrap.classList.contains("is-scrolled-left"), true);
+});
+
+test("the contents rail sits on the left and the reading column centers in the remaining space", () => {
   const css = read("assets/css/post.css").replace(/\/\*[\s\S]*?\*\//g, "");
   const rule = (selector) => {
     const match = css.match(new RegExp("(?:^|\\})\\s*" + selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\{([^}]*)\\}"));
@@ -171,16 +330,20 @@ test("the contents rail itself is the sticky element", () => {
   // A sticky child inside a start-aligned grid item has no room to travel, so
   // the rail must be sticky itself and scroll its own overflow.
   assert.match(rule(".post-toc"), /position:\s*sticky/);
+  assert.match(rule(".post-toc"), /grid-column:\s*1/);
   assert.match(rule(".post-toc"), /max-height:\s*calc\(100vh - \d+px\)/);
   assert.match(rule(".post-toc"), /overflow-y:\s*auto/);
+  assert.match(rule(".post-main"), /grid-column:\s*2/);
+  assert.match(rule(".post-main"), /justify-self:\s*center/);
+  assert.match(rule(".post:has(.post-body.has-post-toc) .post-header.post-container"), /justify-content:\s*center/);
   assert.doesNotMatch(css, /\.post-toc-panel\s*\{[^}]*position:\s*sticky/);
-  const narrowStart = css.indexOf("@media (max-width: 1160px)");
+  const narrowStart = css.indexOf("@media (max-width: 1240px)");
   assert.notStrictEqual(narrowStart, -1, "narrow TOC media query exists");
   const narrow = css.slice(narrowStart);
   assert.doesNotMatch(narrow.slice(0, narrow.indexOf("@media (max-width: 620px)")), /position:\s*static/,
     "it keeps following on narrow screens");
   const script = read("assets/js/post-toc.js");
-  assert.match(script, /max-width:\s*1160px/, "TOC script matches the narrow CSS breakpoint");
+  assert.match(script, /max-width:\s*1240px/, "TOC script matches the narrow CSS breakpoint");
   assert.match(script, /function revealActive/);
   assert.doesNotMatch(script, /scrollIntoView/, "revealing the entry must never scroll the page itself");
 });

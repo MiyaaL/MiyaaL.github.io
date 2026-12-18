@@ -17,7 +17,7 @@
 
   var list = toc.querySelector(".post-toc-list");
   var toggle = toc.querySelector(".post-toc-toggle");
-  var mobileQuery = window.matchMedia("(max-width: 1160px)");
+  var mobileQuery = window.matchMedia("(max-width: 1240px)");
   var usedIds = {};
 
   function slugify(value) {
