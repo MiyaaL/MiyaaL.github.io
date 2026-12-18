@@ -22,6 +22,7 @@
     document.body.appendChild(bar);
 
     var ticking = false;
+    var resizeTimer = 0;
     var lastTransform = "";
     var lastVisible = null;
     function update() {
@@ -50,8 +51,12 @@
         window.requestAnimationFrame(update);
       }
     }
+    function onResize() {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(request, 120);
+    }
     window.addEventListener("scroll", request, { passive: true });
-    window.addEventListener("resize", request);
+    window.addEventListener("resize", onResize);
     update();
   }
 
@@ -380,6 +385,7 @@
     }
 
     var syncFrame = 0;
+    var resizeTimer = 0;
     function scheduleSync() {
       if (syncFrame) return;
       syncFrame = window.requestAnimationFrame(function () {
@@ -387,17 +393,70 @@
         syncAll();
       });
     }
+    function scheduleDebouncedSync() {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(scheduleSync, 120);
+    }
 
     if (typeof window.ResizeObserver === "function") {
-      var observer = new window.ResizeObserver(scheduleSync);
+      var observer = new window.ResizeObserver(scheduleDebouncedSync);
       items.forEach(function (item) {
         observer.observe(item.table);
       });
     }
 
     syncAll();
-    window.addEventListener("resize", scheduleSync);
+    window.addEventListener("resize", scheduleDebouncedSync);
     window.addEventListener("load", scheduleSync);
+    var mj = window.MathJax;
+    if (mj && mj.startup && mj.startup.promise && typeof mj.startup.promise.then === "function") {
+      mj.startup.promise.then(scheduleSync, scheduleSync);
+    }
+  }
+
+  // ---- Off-screen article block skipping ----------------------------------
+  function initContentVisibility() {
+    var article = document.querySelector(".post-content");
+    if (!article) return;
+
+    article.querySelectorAll("img").forEach(function (img) {
+      if (!img.hasAttribute("decoding")) img.setAttribute("decoding", "async");
+    });
+
+    // Tag image-only paragraphs so paint containment keeps exact vertical
+    // margins and gives off-screen figures an accurate height hint.
+    Array.from(article.children).forEach(function (node) {
+      if (node.tagName !== "P" || node.children.length !== 1 || node.textContent.trim()) return;
+      var only = node.firstElementChild;
+      var isFigure = only.tagName === "IMG" ||
+        (only.tagName === "A" && only.children.length === 1 && only.firstElementChild.tagName === "IMG");
+      if (isFigure) node.classList.add("post-figure");
+    });
+
+    var activated = false;
+    function activate() {
+      if (activated) return;
+      activated = true;
+      // Wait two frames so the post-load / post-MathJax pass renders once and
+      // records each block's true last-remembered-size before skipping off-screen ones.
+      window.requestAnimationFrame(function () {
+        window.requestAnimationFrame(function () {
+          article.classList.add("is-cv-ready");
+        });
+      });
+    }
+
+    var waits = [];
+    if (document.readyState !== "complete") {
+      waits.push(new Promise(function (resolve) {
+        window.addEventListener("load", resolve, { once: true });
+      }));
+    }
+    var mj = window.MathJax;
+    if (mj && mj.startup && mj.startup.promise && typeof mj.startup.promise.then === "function") {
+      waits.push(mj.startup.promise.catch(function () {}));
+    }
+    Promise.all(waits).then(activate, activate);
   }
 
   // ---- Card spotlight -----------------------------------------------------
@@ -443,7 +502,7 @@
     });
   }
 
-  [initProgress, initLightbox, initTables, initSpotlight].forEach(function (init) {
+  [initProgress, initLightbox, initTables, initContentVisibility, initSpotlight].forEach(function (init) {
     try {
       init();
     } catch (error) {
