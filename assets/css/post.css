@@ -171,9 +171,19 @@
   }
 }
 
+.layout-post {
+  --content-width: 1630px;
+}
+
+@media (max-width: 1859px) {
+  .layout-post .moon {
+    display: none;
+  }
+}
+
 .post {
   --post-toc-width: 260px;
-  --post-toc-gap: 60px;
+  --post-toc-gap: 120px;
 }
 
 .post-container {
@@ -181,9 +191,9 @@
 }
 
 /* Posts: with a left contents rail, the whole 2-column block sits centered in
-   the site container (--content-width = 260px rail + 60px gap + 1000px body)
-   so the rail aligns with the header brand and the body aligns with the right
-   edge of the header nav without leaving an empty canyon on wide monitors. */
+   the post container (1630px = 260px rail + 120px gap + 1250px body) so the
+   rail aligns with the header brand and the body aligns with the right edge
+   of the header nav without leaving an empty canyon on wide monitors. */
 .post-header.post-container {
   width: min(calc(100% - 40px), var(--reading-width));
   max-width: none;
@@ -838,7 +848,7 @@
 }
 
 /* Contents rail on the left and reading column on the right, centered as one
-   unified block inside --content-width with a fixed 60px gutter between them. */
+   unified block inside --content-width with a fixed 120px gutter between them. */
 .post-body.has-post-toc {
   display: grid;
   width: min(calc(100% - 40px), var(--content-width));
