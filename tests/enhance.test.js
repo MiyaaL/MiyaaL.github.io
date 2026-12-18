@@ -337,6 +337,7 @@ test("the contents rail and reading column sit in one centered left-TOC containe
   assert.match(rule(".post-main"), /grid-column:\s*2/);
   assert.match(rule(".post-main"), /max-width:\s*var\(--reading-width\)/);
   assert.match(rule(".post:has(.post-body.has-post-toc) .post-header.post-container"), /padding-left:\s*calc\(/);
+  assert.match(rule('.post-content img[src$=".svg"]'), /width:\s*100%/);
   assert.doesNotMatch(css, /\.post-toc-panel\s*\{[^}]*position:\s*sticky/);
   const narrowStart = css.indexOf("@media (max-width: 1240px)");
   assert.notStrictEqual(narrowStart, -1, "narrow TOC media query exists");

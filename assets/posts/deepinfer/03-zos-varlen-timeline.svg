@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="648" viewBox="0 0 960 648" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="844" viewBox="0 0 960 648" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
   <title id="t">零开销调度（ZOS）与 GPU 端变长验证排程时序</title>
   <desc id="d">DeepInfer 两步异步 ZOS 与 GPU 变长验证排程时间轴：CPU 使用第 N-2 轮 accept_rates 锁定总预算 best_bsz 与 CUDA Graph 档位后非阻塞发射第 N 步前向；GPU 默认流紧接 DFlash(N-1) 启动三阶段 TileLang 内核 compute_seqlens_q_by_confidence_rates_tl，直接消费显存中的第 N-1 轮置信度完成 Remap 与累乘、无排序并行 Rank Top-K、分块前缀和并经 MappedHostMemoryTensor 零拷贝写回 seqlens_q_cpu 及记录 ready_evt；在 GPU 运行 Main Forward(N) 期间，CPU 零阻塞重叠执行 post_process(N-1) 与 update_metadata_for_sampling_zos。</desc>
   <defs>

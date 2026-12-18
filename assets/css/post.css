@@ -362,6 +362,10 @@
   background: #fff;
 }
 
+.post-content img[src$=".svg"] {
+  width: 100%;
+}
+
 /* Lecture slides and figures are white; on the dark theme they stay dimmed inline
    so they sit in the page instead of glaring, and open at full brightness in the
    lightbox. */
