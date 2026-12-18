@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { JSDOM } = require("jsdom");
-const { stubFrames, stubMedia } = require("./helpers/browser-stubs.js");
+const { stubFrames, stubMedia, stubTimers } = require("./helpers/browser-stubs.js");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -35,15 +35,7 @@ function page(options) {
   const { window } = dom;
   stubMedia(window, [[/reduced-motion/, settings.reduced], [/pointer: fine/, settings.fine]]);
   const frames = stubFrames(window, 0);
-  const timers = new Map();
-  let nextTimer = 1;
-  window.setTimeout = (fn, delay) => {
-    const id = nextTimer;
-    nextTimer += 1;
-    timers.set(id, { fn, delay });
-    return id;
-  };
-  window.clearTimeout = (id) => { timers.delete(id); };
+  const timers = stubTimers(window);
   if (settings.mathPromise) {
     window.MathJax = { startup: { promise: settings.mathPromise } };
   }
@@ -59,12 +51,8 @@ function page(options) {
     $$: (selector) => Array.from(window.document.querySelectorAll(selector)),
     flush: () => frames.tick(0),
     pendingFrames: frames.pending,
-    pendingTimers: () => timers.size,
-    flushTimers: () => {
-      const pending = Array.from(timers.values());
-      timers.clear();
-      pending.forEach((entry) => entry.fn());
-    },
+    pendingTimers: timers.pending,
+    flushTimers: timers.flush,
     move: (id, x, y, pointerType) => {
       const event = new window.Event("pointermove", { bubbles: true });
       Object.assign(event, { clientX: x, clientY: y, pointerType: pointerType || "mouse" });
@@ -407,10 +395,7 @@ test("off-screen content-visibility waits for MathJax and resize listeners stay 
   const tw = tocDom.window;
   stubMedia(tw, [[/max-width: 1240px/, false]]);
   const tocFrames = stubFrames(tw, 0);
-  const tocTimers = new Map();
-  let tocTimerId = 1;
-  tw.setTimeout = (fn, delay) => { const id = tocTimerId++; tocTimers.set(id, { fn, delay }); return id; };
-  tw.clearTimeout = (id) => { tocTimers.delete(id); };
+  const tocTimers = stubTimers(tw);
 
   const tops = [-200, 40, 500, 1200];
   const reads = [0, 0, 0, 0];
@@ -427,8 +412,8 @@ test("off-screen content-visibility waits for MathJax and resize listeners stay 
   tw.dispatchEvent(new tw.Event("resize"));
   tocFrames.tick(0);
   assert.deepStrictEqual(reads, [0, 0, 0, 0], "resize stays debounced during active drag");
-  assert.strictEqual(tocTimers.size, 1);
-  Array.from(tocTimers.values())[0].fn();
+  assert.deepStrictEqual(tocTimers.delays(), [120]);
+  tocTimers.flush();
   tocFrames.tick(0);
   assert.deepStrictEqual(reads, [1, 1, 1, 0], "debounced resize updates active heading once with early break");
 });

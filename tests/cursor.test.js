@@ -9,7 +9,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { JSDOM } = require("jsdom");
-const { stubCanvas, stubFrames, stubMedia } = require("./helpers/browser-stubs.js");
+const { stubCanvas, stubFrames, stubMedia, stubTimers } = require("./helpers/browser-stubs.js");
 
 const ROOT = path.join(__dirname, "..");
 const SOURCE = fs.readFileSync(path.join(ROOT, "assets/js/cursor.js"), "utf8");
@@ -182,18 +182,8 @@ test("the dot is a cursor image with a fallback, and calm areas are left alone",
 });
 
 test("resize is debounced and repeated moves over the same node skip closest() walks", () => {
-  const timers = new Map();
-  let nextTimer = 1;
   const view = page();
-  view.window.setTimeout = (fn, delay) => {
-    const id = nextTimer;
-    nextTimer += 1;
-    timers.set(id, { fn, delay });
-    return id;
-  };
-  view.window.clearTimeout = (id) => {
-    timers.delete(id);
-  };
+  const timers = stubTimers(view.window);
 
   Object.defineProperty(view.window, "innerWidth", { value: 1200, writable: true, configurable: true });
   Object.defineProperty(view.window, "innerHeight", { value: 800, writable: true, configurable: true });
@@ -208,11 +198,8 @@ test("resize is debounced and repeated moves over the same node skip closest() w
   view.window.innerWidth = 960;
   view.window.dispatchEvent(new view.window.Event("resize"));
   assert.strictEqual(canvas.width, 1200, "canvas stays intact while resize events are still arriving");
-  assert.strictEqual(timers.size, 1, "consecutive resize events coalesce to one pending timer");
-  const [{ fn, delay }] = Array.from(timers.values());
-  assert.strictEqual(delay, 120);
-  timers.clear();
-  fn();
+  assert.deepStrictEqual(timers.delays(), [120], "consecutive resize events coalesce to one 120ms timer");
+  timers.flush();
   assert.strictEqual(canvas.width, 960, "canvas reallocates once after the debounce settles");
 
   // Moving across the same element skips repeated closest() ancestor walks.

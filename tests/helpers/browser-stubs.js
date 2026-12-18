@@ -80,4 +80,26 @@ function stubMedia(window, answers) {
   };
 }
 
-module.exports = { stubCanvas, stubFrames, stubMedia };
+// setTimeout / clearTimeout under the test's control for debounced handlers.
+function stubTimers(window) {
+  let nextId = 1;
+  const timers = new Map();
+  window.setTimeout = (fn, delay) => {
+    const id = nextId;
+    nextId += 1;
+    timers.set(id, { fn, delay });
+    return id;
+  };
+  window.clearTimeout = (id) => { timers.delete(id); };
+  return {
+    pending: () => timers.size,
+    delays: () => Array.from(timers.values(), (entry) => entry.delay),
+    flush() {
+      const waiting = Array.from(timers.values());
+      timers.clear();
+      waiting.forEach((entry) => entry.fn());
+    }
+  };
+}
+
+module.exports = { stubCanvas, stubFrames, stubMedia, stubTimers };

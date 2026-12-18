@@ -201,7 +201,6 @@
 
 .post.has-post-toc .post-header.post-container {
   width: min(calc(100% - 40px), var(--content-width));
-  max-width: none;
   padding-left: calc(var(--post-toc-width) + var(--post-toc-gap));
 }
 
@@ -438,25 +437,24 @@
   outline-offset: 2px;
 }
 
-.post-content > table {
-  display: block;
+.post-content table {
   width: 100%;
-  overflow-x: auto;
-  border-collapse: collapse;
   font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   line-height: 1.6;
 }
 
+.post-content > table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
 .post-content .table-wrap > table {
   display: table;
-  width: 100%;
   margin: 0;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 13.5px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.6;
 }
 
 .post-content th,
@@ -748,34 +746,12 @@
     padding-top: 52px;
   }
 
-  .post-header.post-container,
-  .post.has-post-toc .post-header.post-container {
-    width: min(calc(100% - 28px), var(--reading-width));
-  }
-
   .back-link {
     margin-bottom: 37px;
   }
 
   .post-content {
     font-size: 16px;
-  }
-}
-
-@media print {
-  .post-header,
-  .post-content {
-    padding-top: 24px;
-  }
-
-  .post-content {
-    border: 0;
-  }
-
-  .is-folded pre {
-    max-height: none;
-    -webkit-mask-image: none;
-    mask-image: none;
   }
 }
 
@@ -1069,14 +1045,11 @@
     max-width: var(--reading-width);
   }
 
-  .post-body.has-post-toc > .post-toc {
-    order: -1;
-  }
-
   /* Narrow screens: the collapsed bar follows under the site header and opens
      into a panel that scrolls on its own, so the contents stay one tap away
      anywhere in the article. */
   .post-body.has-post-toc > .post-toc {
+    order: -1;
     z-index: 20;
     top: 64px;
     max-height: none;
@@ -1138,6 +1111,21 @@
 }
 
 @media print {
+  .post-header,
+  .post-content {
+    padding-top: 24px;
+  }
+
+  .post-content {
+    border: 0;
+  }
+
+  .is-folded pre {
+    max-height: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
   .post-content.is-cv-ready > * {
     content-visibility: visible;
   }

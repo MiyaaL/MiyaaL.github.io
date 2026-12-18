@@ -2,6 +2,7 @@
 //   - a reading-progress bar on articles,
 //   - click-to-enlarge for article images with wheel zoom and drag-pan,
 //   - scrollable wrappers and column sizing hints for article tables,
+//   - off-screen content-visibility skipping for long articles,
 //   - a soft spotlight that follows the mouse across cards.
 // Each one is independent and does nothing on pages that lack its markup.
 (function () {
@@ -9,6 +10,21 @@
 
   var root = document.documentElement;
   var finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+
+  function debounce(fn, delay) {
+    var timer = 0;
+    return function () {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(fn, delay);
+    };
+  }
+
+  function mathJaxReady() {
+    var mj = window.MathJax;
+    return mj && mj.startup && mj.startup.promise && typeof mj.startup.promise.then === "function"
+      ? mj.startup.promise
+      : null;
+  }
 
   // ---- Reading progress ---------------------------------------------------
   function initProgress() {
@@ -22,7 +38,6 @@
     document.body.appendChild(bar);
 
     var ticking = false;
-    var resizeTimer = 0;
     var lastTransform = "";
     var lastVisible = null;
     function update() {
@@ -51,12 +66,8 @@
         window.requestAnimationFrame(update);
       }
     }
-    function onResize() {
-      window.clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(request, 120);
-    }
     window.addEventListener("scroll", request, { passive: true });
-    window.addEventListener("resize", onResize);
+    window.addEventListener("resize", debounce(request, 120));
     update();
   }
 
@@ -385,7 +396,6 @@
     }
 
     var syncFrame = 0;
-    var resizeTimer = 0;
     function scheduleSync() {
       if (syncFrame) return;
       syncFrame = window.requestAnimationFrame(function () {
@@ -393,10 +403,7 @@
         syncAll();
       });
     }
-    function scheduleDebouncedSync() {
-      window.clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(scheduleSync, 120);
-    }
+    var scheduleDebouncedSync = debounce(scheduleSync, 120);
 
     if (typeof window.ResizeObserver === "function") {
       var observer = new window.ResizeObserver(scheduleDebouncedSync);
@@ -408,10 +415,8 @@
     syncAll();
     window.addEventListener("resize", scheduleDebouncedSync);
     window.addEventListener("load", scheduleSync);
-    var mj = window.MathJax;
-    if (mj && mj.startup && mj.startup.promise && typeof mj.startup.promise.then === "function") {
-      mj.startup.promise.then(scheduleSync, scheduleSync);
-    }
+    var ready = mathJaxReady();
+    if (ready) ready.then(scheduleSync, scheduleSync);
   }
 
   // ---- Off-screen article block skipping ----------------------------------
@@ -452,10 +457,8 @@
         window.addEventListener("load", resolve, { once: true });
       }));
     }
-    var mj = window.MathJax;
-    if (mj && mj.startup && mj.startup.promise && typeof mj.startup.promise.then === "function") {
-      waits.push(mj.startup.promise.catch(function () {}));
-    }
+    var ready = mathJaxReady();
+    if (ready) waits.push(ready.catch(function () {}));
     Promise.all(waits).then(activate, activate);
   }
 
