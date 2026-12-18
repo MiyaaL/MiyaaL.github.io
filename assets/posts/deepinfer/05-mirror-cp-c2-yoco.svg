@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="658" viewBox="0 0 960 658" role="img" aria-labelledby="title desc" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="857" viewBox="0 0 960 658" role="img" aria-labelledby="title desc" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
   <title id="title">Zigzag Mirror-CP、本地 C2 压缩与 YOCO 边界重整协同流水</title>
   <desc id="desc">展示 DeepInfer 在 Context Parallel 下的完整协同流水：C++ 仅传紧凑序列描述符并由设备端展开全序元数据，随后按 Zigzag Mirror (r, 2*cp-1-r) 与 layout_compress_ratio=2 切分使 C2 相邻对严格 rank-local；编码器层以 stage="compute" 本地压缩并经 BucketBuffer 异步 All-Gather 将主 KV 流量降至 1/8，同时用紧凑 FP32 状态尾包同步 ca_state；进入 YOCO L20 边界后通过 yoco_cp_boundary_fused 依据 n_owners 选择单 Owner cp.broadcast 快路径或 cp.all_gather，并在 Consumer 层以 layout_compress_ratio=1 重新均分紧凑 query。</desc>
   <defs>

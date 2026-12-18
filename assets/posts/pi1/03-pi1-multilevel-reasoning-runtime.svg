@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="620" viewBox="0 0 960 620" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="807" viewBox="0 0 960 620" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
   <title id="t">π₁ 多级具身推理流与多频率异步实时执行架构</title>
   <desc id="d">上半部分展示 π₁ 的三级具身决策流（以整理工作台任务为例）：多视角滑动视觉记忆与上一轮 Plan/Memory 档案输入后，先由 1–2 秒周期的任务级推理完成坐标级场景核验、记忆/计划自校正与子任务签发，再由约 250 毫秒周期的运动级推理将子任务具象为接触几何与双臂运动策略，最后由高频动作流匹配专家输出连续动作块。下半部分展示多频率异步执行时间轴，体现自适应 reasoning-effort 令牌在常规延续与突发事件间的算力切换，以及 DFlash 块扩散投机解码与共享主干 KV 对实时性的保障。</desc>
   <defs>

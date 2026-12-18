@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="833" viewBox="0 0 960 640" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
   <title id="t">DeepInfer 无失真 Profiling 工具链与 L0–L4 回归验证闭环</title>
   <desc id="d">展示 DeepInfer 的工业级性能剖析与四级精度验证闭环：上半部分呈现 benchmark.py 与 run_sweep.sh 的四类失真隔离（Prefill/Decode 解耦、MoE LB Flush 剔除与相位对齐、日志与尾部 Profiler 隔离、固定 nextn 扫描）如何喂给 CUDAGraphTimer、_trace.py、profile_server.py 与 plot_pareto.py；下半部分呈现 L0 算子微基准、L1/L2 YoCo 与合批等价性、L3 确定性 decode_ppl 指纹、L4 解耦大模型评测（AIME26/GPQA/HLE）的递进门禁与失败回流闭环。</desc>
   <defs>

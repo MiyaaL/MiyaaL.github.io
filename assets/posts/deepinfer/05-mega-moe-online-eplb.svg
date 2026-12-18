@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="656" viewBox="0 0 960 656" role="img" aria-labelledby="title desc" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="854" viewBox="0 0 960 656" role="img" aria-labelledby="title desc" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
   <title id="title">Mega-MoE 零拷贝流水与全设备在线 EPLB 换权闭环</title>
   <desc id="desc">展示 DeepInfer 在 Scale-Up 域内由 mega_mhc 与 bf16_mega_gate 原地写入 SymmBuffer、经单核 fp8_fp4_mega_moe 执行并由 CUDA Graph 内 update_eplb_step 更新环形统计，随后由分布式 GPU TileLang 求解器（eplb_replicate 与 eplb_batch_greedy）计算新布局，按拓扑通过 CUDA NVLink symm_mem、Ascend 950DT 多链路 UDMA 或跨机分桶 P2P 完成单层镜像原地换权，最后对三张映射表原地 .copy_() 保持 CUDA Graph 设备指针有效的完整闭环。</desc>
   <defs>
