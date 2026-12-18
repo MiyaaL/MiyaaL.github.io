@@ -46,6 +46,8 @@
   var height = 0;
   var active = false;
   var calm = false;
+  var lastTarget = null;
+  var resizeTimer = 0;
 
   function allowed() {
     return finePointer.matches && !reducedMotion.matches;
@@ -57,12 +59,25 @@
 
   function resize() {
     if (!canvas) return;
+    var nextWidth = window.innerWidth;
+    var nextHeight = window.innerHeight;
     var ratio = Math.min(window.devicePixelRatio || 1, 2);
-    width = window.innerWidth;
-    height = window.innerHeight;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
+    var targetW = Math.round(nextWidth * ratio);
+    var targetH = Math.round(nextHeight * ratio);
+    if (nextWidth === width && nextHeight === height && canvas.width === targetW && canvas.height === targetH) {
+      return;
+    }
+    width = nextWidth;
+    height = nextHeight;
+    canvas.width = targetW;
+    canvas.height = targetH;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  }
+
+  function onResize() {
+    if (!canvas) return;
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(resize, 120);
   }
 
   function build() {
@@ -77,15 +92,22 @@
   function enable() {
     if (active || !allowed()) return;
     if (!canvas) build();
+    else resize();
     active = true;
     root.classList.add("has-cursor");
   }
 
   function disable() {
     active = false;
+    calm = false;
+    lastTarget = null;
     root.classList.remove("has-cursor", "cursor-calm");
     particles = [];
     lastX = lastY = null;
+    if (resizeTimer) {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = 0;
+    }
     if (frame) {
       window.cancelAnimationFrame(frame);
       frame = 0;
@@ -174,8 +196,14 @@
     var x = event.clientX;
     var y = event.clientY;
     var target = event.target;
-    calm = Boolean(target.closest(CALM));
-    root.classList.toggle("cursor-calm", calm);
+    if (target !== lastTarget) {
+      lastTarget = target;
+      var nextCalm = Boolean(target && target.closest && target.closest(CALM));
+      if (nextCalm !== calm) {
+        calm = nextCalm;
+        root.classList.toggle("cursor-calm", calm);
+      }
+    }
 
     if (lastX == null) {
       lastX = x;
@@ -207,6 +235,7 @@
 
   function onLeave() {
     lastX = lastY = null;
+    lastTarget = null;
   }
 
   function onPreferenceChange() {
@@ -216,7 +245,7 @@
   document.addEventListener("pointermove", onMove, { passive: true });
   root.addEventListener("mouseleave", onLeave);
   window.addEventListener("blur", onLeave);
-  window.addEventListener("resize", resize);
+  window.addEventListener("resize", onResize);
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) onLeave();
   });

@@ -180,3 +180,57 @@ test("the dot is a cursor image with a fallback, and calm areas are left alone",
   assert.match(printRules.slice(0, printRules.indexOf("{", printRules.indexOf("{") + 1)), /\.cursor-trail\b/,
     "the dust canvas is hidden when printing");
 });
+
+test("resize is debounced and repeated moves over the same node skip closest() walks", () => {
+  const timers = new Map();
+  let nextTimer = 1;
+  const view = page();
+  view.window.setTimeout = (fn, delay) => {
+    const id = nextTimer;
+    nextTimer += 1;
+    timers.set(id, { fn, delay });
+    return id;
+  };
+  view.window.clearTimeout = (id) => {
+    timers.delete(id);
+  };
+
+  Object.defineProperty(view.window, "innerWidth", { value: 1200, writable: true, configurable: true });
+  Object.defineProperty(view.window, "innerHeight", { value: 800, writable: true, configurable: true });
+  view.move("plain", 10, 10);
+  const canvas = view.$(".cursor-trail");
+  assert.strictEqual(canvas.width, 1200);
+  assert.strictEqual(canvas.height, 800);
+
+  // Rapid resizes do not reallocate the canvas synchronously; they coalesce into one 120ms timer.
+  view.window.innerWidth = 1000;
+  view.window.dispatchEvent(new view.window.Event("resize"));
+  view.window.innerWidth = 960;
+  view.window.dispatchEvent(new view.window.Event("resize"));
+  assert.strictEqual(canvas.width, 1200, "canvas stays intact while resize events are still arriving");
+  assert.strictEqual(timers.size, 1, "consecutive resize events coalesce to one pending timer");
+  const [{ fn, delay }] = Array.from(timers.values());
+  assert.strictEqual(delay, 120);
+  timers.clear();
+  fn();
+  assert.strictEqual(canvas.width, 960, "canvas reallocates once after the debounce settles");
+
+  // Moving across the same element skips repeated closest() ancestor walks.
+  const article = view.$("#article");
+  let closestCalls = 0;
+  const origClosest = article.closest.bind(article);
+  article.closest = function (selector) {
+    closestCalls += 1;
+    return origClosest(selector);
+  };
+  view.move("article", 20, 20);
+  view.move("article", 30, 20);
+  view.move("article", 40, 20);
+  assert.strictEqual(view.has("cursor-calm"), true);
+  assert.strictEqual(closestCalls, 1, "repeated pointermove events on the same target reuse the calm state");
+
+  // Leaving clears the cached target so re-entry re-evaluates cleanly.
+  view.root.dispatchEvent(new view.window.Event("mouseleave"));
+  view.move("article", 45, 20);
+  assert.strictEqual(closestCalls, 2);
+});

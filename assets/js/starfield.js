@@ -5,7 +5,9 @@
   "use strict";
 
   var canvas = document.querySelector("[data-starfield]");
+  if (!canvas) return;
   var context = canvas.getContext("2d");
+  if (!context) return;
   var root = document.documentElement;
   var moon = document.querySelector(".moon");
   var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -14,9 +16,11 @@
   var height = 0;
   var stars = [];
   var animationFrame = 0;
+  var scrollFrame = 0;
   var lastFrame = 0;
   var resizeTimer = 0;
   var moonExclusion = null;
+  var MOON_SCROLL_CUTOFF = 360;
 
   var palette = [
     [202, 220, 244],
@@ -29,8 +33,12 @@
   }
 
   // Stars are not drawn under the moon. The moon is only displayed on wide
-  // dark screens; a hidden moon has an empty rect and excludes nothing.
+  // dark screens; a hidden or scrolled-past moon excludes nothing.
   function updateMoonExclusion() {
+    if (!moon || (window.scrollY || 0) > MOON_SCROLL_CUTOFF) {
+      moonExclusion = null;
+      return;
+    }
     var rect = moon.getBoundingClientRect();
     if (!rect.width || rect.right <= 0 || rect.left >= width || rect.bottom <= 0 || rect.top >= height) {
       moonExclusion = null;
@@ -58,6 +66,26 @@
   function rgba(color, alpha) {
     return "rgba(" + color.join(",") + "," + alpha + ")";
   }
+
+  // Pre-render one radial glow sprite per palette colour so each frame blits a
+  // tiny cached canvas instead of allocating ~70 RadialGradient objects.
+  var GLOW_SPRITE_SIZE = 32;
+  var glowSprites = palette.map(function (color) {
+    var sprite = document.createElement("canvas");
+    sprite.width = GLOW_SPRITE_SIZE;
+    sprite.height = GLOW_SPRITE_SIZE;
+    var ctx = sprite.getContext("2d");
+    if (!ctx) return null;
+    var center = GLOW_SPRITE_SIZE / 2;
+    var gradient = ctx.createRadialGradient(center, center, 0, center, center, center);
+    gradient.addColorStop(0, rgba(color, 1));
+    gradient.addColorStop(1, rgba(color, 0));
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(center, center, center, 0, Math.PI * 2);
+    ctx.fill();
+    return sprite;
+  });
 
   function createStar() {
     return {
@@ -167,13 +195,12 @@
 
       if (star.radius >= 1.25) {
         var glowRadius = star.radius * 3;
-        var glow = context.createRadialGradient(star.x, star.y, 0, star.x, star.y, glowRadius);
-        glow.addColorStop(0, rgba(color, alpha * 0.28));
-        glow.addColorStop(1, rgba(color, 0));
-        context.beginPath();
-        context.arc(star.x, star.y, glowRadius, 0, Math.PI * 2);
-        context.fillStyle = glow;
-        context.fill();
+        var sprite = glowSprites[star.color];
+        if (sprite && typeof context.drawImage === "function") {
+          context.globalAlpha = alpha * 0.28;
+          context.drawImage(sprite, star.x - glowRadius, star.y - glowRadius, glowRadius * 2, glowRadius * 2);
+          context.globalAlpha = 1;
+        }
       }
 
       context.beginPath();
@@ -212,12 +239,18 @@
 
   function resize() {
     var pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
-    width = window.innerWidth;
-    height = window.innerHeight;
-    canvas.width = Math.round(width * pixelRatio);
-    canvas.height = Math.round(height * pixelRatio);
-    context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-    populateStars();
+    var nextWidth = window.innerWidth;
+    var nextHeight = window.innerHeight;
+    var targetW = Math.round(nextWidth * pixelRatio);
+    var targetH = Math.round(nextHeight * pixelRatio);
+    if (nextWidth !== width || nextHeight !== height || canvas.width !== targetW || canvas.height !== targetH) {
+      width = nextWidth;
+      height = nextHeight;
+      canvas.width = targetW;
+      canvas.height = targetH;
+      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+      populateStars();
+    }
     refresh();
   }
 
@@ -238,13 +271,26 @@
   resize();
 
   window.addEventListener("resize", function () {
+    stopAnimation();
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(resize, 120);
   });
   window.addEventListener("scroll", function () {
     if (!isDark()) return;
-    updateMoonExclusion();
-    if (reducedMotion.matches) draw(window.performance.now(), 0);
+    if ((window.scrollY || 0) > MOON_SCROLL_CUTOFF) {
+      if (moonExclusion !== null) {
+        moonExclusion = null;
+        if (reducedMotion.matches) draw(window.performance.now(), 0);
+      }
+      return;
+    }
+    if (scrollFrame) return;
+    scrollFrame = window.requestAnimationFrame(function () {
+      scrollFrame = 0;
+      if (!isDark()) return;
+      updateMoonExclusion();
+      if (reducedMotion.matches) draw(window.performance.now(), 0);
+    });
   }, { passive: true });
 
   document.addEventListener("visibilitychange", refresh);

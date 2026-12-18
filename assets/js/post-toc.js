@@ -144,8 +144,12 @@
   window.addEventListener("scroll", requestActiveSectionUpdate, { passive: true });
   window.addEventListener("resize", requestActiveSectionUpdate);
 
+  var post = postBody.closest(".post");
   toc.hidden = false;
   postBody.classList.add("has-post-toc");
+  if (post) {
+    post.classList.add("has-post-toc");
+  }
   syncViewportMode();
   updateActiveSection();
 }());
