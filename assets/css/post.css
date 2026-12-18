@@ -199,7 +199,7 @@
   max-width: none;
 }
 
-.post:has(.post-body.has-post-toc) .post-header.post-container {
+.post.has-post-toc .post-header.post-container {
   width: min(calc(100% - 40px), var(--content-width));
   max-width: none;
   padding-left: calc(var(--post-toc-width) + var(--post-toc-gap));
@@ -368,9 +368,9 @@
 
 /* Lecture slides and figures are white; on the dark theme they stay dimmed inline
    so they sit in the page instead of glaring, and open at full brightness in the
-   lightbox. */
+   lightbox. Opacity stays on the compositor without an offscreen filter pass. */
 :root[data-theme="dark"] .post-content img {
-  filter: brightness(0.9);
+  opacity: 0.9;
 }
 
 .post-content hr {
@@ -388,6 +388,7 @@
   margin: 0 0 1.5em;
   overflow-x: auto;
   overscroll-behavior-x: contain;
+  contain: layout style;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -705,7 +706,7 @@
   }
 
   .post-header.post-container,
-  .post:has(.post-body.has-post-toc) .post-header.post-container {
+  .post.has-post-toc .post-header.post-container {
     width: min(calc(100% - 28px), var(--reading-width));
   }
 
@@ -1007,7 +1008,7 @@
 }
 
 @media (max-width: 1240px) {
-  .post:has(.post-body.has-post-toc) .post-header.post-container {
+  .post.has-post-toc .post-header.post-container {
     width: min(calc(100% - 40px), var(--reading-width));
     padding-left: 0;
   }
@@ -1081,7 +1082,7 @@
 @media (max-width: 620px) {
   .post-body.has-post-toc,
   .post-header.post-container,
-  .post:has(.post-body.has-post-toc) .post-header.post-container {
+  .post.has-post-toc .post-header.post-container {
     width: min(calc(100% - 28px), var(--reading-width));
   }
 
@@ -1099,7 +1100,7 @@
     display: none !important;
   }
 
-  .post:has(.post-body.has-post-toc) .post-header.post-container {
+  .post.has-post-toc .post-header.post-container {
     width: 100%;
     padding-left: 0;
   }

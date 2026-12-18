@@ -46,6 +46,7 @@ function page(options) {
     $: (selector) => window.document.querySelector(selector),
     $$: (selector) => Array.from(window.document.querySelectorAll(selector)),
     flush: () => frames.tick(0),
+    pendingFrames: frames.pending,
     move: (id, x, y, pointerType) => {
       const event = new window.Event("pointermove", { bubbles: true });
       Object.assign(event, { clientX: x, clientY: y, pointerType: pointerType || "mouse" });
@@ -309,16 +310,35 @@ test("article tables get scrollable wrappers and wide-column sizing classes", ()
   Object.defineProperty(wideWrap, "clientWidth", { value: 900, configurable: true });
   Object.defineProperty(wideWrap, "scrollWidth", { value: 1400, configurable: true });
   wideWrap.scrollLeft = 0;
+
+  // Multiple resize events coalesce into a single rAF batch (no synchronous layout thrashing).
   view.window.dispatchEvent(new view.window.Event("resize"));
+  view.window.dispatchEvent(new view.window.Event("resize"));
+  assert.strictEqual(wideWrap.classList.contains("is-overflowing"), false, "resize waits for the next animation frame");
+  view.flush();
   assert.strictEqual(wideWrap.classList.contains("is-overflowing"), true);
   assert.strictEqual(wideWrap.classList.contains("is-scrolled-left"), false);
   assert.strictEqual(wideWrap.tabIndex, 0);
   assert.strictEqual(wideWrap.getAttribute("role"), "region");
   assert.strictEqual(wideWrap.getAttribute("aria-label"), "Scrollable table");
 
+  // Unchanged resize frames must not touch table attributes again.
+  let attrWrites = 0;
+  const origSetAttr = wideWrap.setAttribute.bind(wideWrap);
+  wideWrap.setAttribute = function (...args) {
+    attrWrites += 1;
+    return origSetAttr(...args);
+  };
+  view.window.dispatchEvent(new view.window.Event("resize"));
+  view.flush();
+  assert.strictEqual(attrWrites, 0, "redundant resize frames skip attribute mutations");
+
   wideWrap.scrollLeft = 48;
   wideWrap.dispatchEvent(new view.window.Event("scroll"));
+  wideWrap.dispatchEvent(new view.window.Event("scroll"));
+  view.flush();
   assert.strictEqual(wideWrap.classList.contains("is-scrolled-left"), true);
+  assert.strictEqual(attrWrites, 0, "table scroll updates only scrolled-left state");
 });
 
 test("the contents rail and reading column sit in one centered left-TOC container", () => {
@@ -336,7 +356,11 @@ test("the contents rail and reading column sit in one centered left-TOC containe
   assert.match(rule(".post-body.has-post-toc"), /var\(--content-width\)/);
   assert.match(rule(".post-main"), /grid-column:\s*2/);
   assert.match(rule(".post-main"), /max-width:\s*var\(--reading-width\)/);
-  assert.match(rule(".post:has(.post-body.has-post-toc) .post-header.post-container"), /padding-left:\s*calc\(/);
+  assert.match(rule(".post.has-post-toc .post-header.post-container"), /padding-left:\s*calc\(/);
+  assert.doesNotMatch(css, /\.post:has\(/, "article root avoids :has() to prevent full-subtree invalidation");
+  assert.match(rule(".post-content .table-wrap"), /contain:\s*layout style/);
+  assert.match(rule(':root[data-theme="dark"] .post-content img'), /opacity:\s*0\.9/);
+  assert.doesNotMatch(rule(':root[data-theme="dark"] .post-content img'), /filter:/);
   assert.match(rule('.post-content img[src$=".svg"]'), /width:\s*100%/);
   assert.doesNotMatch(css, /\.post-toc-panel\s*\{[^}]*position:\s*sticky/);
   const narrowStart = css.indexOf("@media (max-width: 1240px)");
@@ -348,6 +372,24 @@ test("the contents rail and reading column sit in one centered left-TOC containe
   assert.match(script, /max-width:\s*1240px/, "TOC script matches the narrow CSS breakpoint");
   assert.match(script, /function revealActive/);
   assert.doesNotMatch(script, /scrollIntoView/, "revealing the entry must never scroll the page itself");
+
+  // Running post-toc.js tags both .post-body and its ancestor <article class="post">.
+  const tocDom = new JSDOM(`<!doctype html><html><body>
+    <article class="post">
+      <header class="post-header container post-container"><h1>Title</h1></header>
+      <div class="container post-body" data-post-body>
+        <aside class="post-toc" data-post-toc hidden>
+          <button class="post-toc-toggle" type="button" aria-expanded="false">Contents</button>
+          <nav class="post-toc-nav"><ol class="post-toc-list"></ol></nav>
+        </aside>
+        <div class="post-main"><div class="post-content"><h2>One</h2><p>Body</p><h2>Two</h2></div></div>
+      </div>
+    </article></body></html>`, { runScripts: "outside-only", pretendToBeVisual: true });
+  stubMedia(tocDom.window, [[/max-width: 1240px/, false]]);
+  stubFrames(tocDom.window, 0);
+  tocDom.window.eval(script);
+  assert.strictEqual(tocDom.window.document.querySelector(".post-body").classList.contains("has-post-toc"), true);
+  assert.strictEqual(tocDom.window.document.querySelector(".post").classList.contains("has-post-toc"), true);
 });
 
 test("each module has one job and site scripts share nothing but the theme event", () => {

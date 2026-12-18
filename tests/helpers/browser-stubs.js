@@ -7,15 +7,16 @@
 // return null, as a browser without canvas support would.
 function stubCanvas(window, options) {
   const settings = options || {};
-  const drawn = { arcs: 0, strokes: 0 };
+  const drawn = { arcs: 0, strokes: 0, images: 0, radialGradients: 0 };
   window.HTMLCanvasElement.prototype.getContext = function () {
     if (settings.available === false) return null;
     return {
       setTransform() {}, clearRect() {}, beginPath() {}, fill() {}, moveTo() {}, lineTo() {}, save() {}, restore() {},
+      drawImage() { drawn.images += 1; },
       stroke() { drawn.strokes += 1; },
       arc() { drawn.arcs += 1; },
       createLinearGradient() { return { addColorStop() {} }; },
-      createRadialGradient() { return { addColorStop() {} }; }
+      createRadialGradient() { drawn.radialGradients += 1; return { addColorStop() {} }; }
     };
   };
   return drawn;
@@ -24,18 +25,27 @@ function stubCanvas(window, options) {
 // requestAnimationFrame under the test's control. tick(ms) advances
 // performance.now() and runs the frames that were waiting.
 function stubFrames(window, startAt) {
-  let frames = [];
+  let nextId = 1;
+  const frames = new Map();
   let clock = startAt == null ? 1000 : startAt;
   window.performance.now = () => clock;
-  window.requestAnimationFrame = (callback) => { frames.push(callback); return frames.length; };
-  window.cancelAnimationFrame = () => { frames = []; };
+  window.requestAnimationFrame = (callback) => {
+    const id = nextId;
+    nextId += 1;
+    frames.set(id, callback);
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => {
+    if (id == null) frames.clear();
+    else frames.delete(id);
+  };
   return {
-    pending: () => frames.length,
+    pending: () => frames.size,
     now: () => clock,
     tick(ms) {
       clock += ms || 0;
-      const waiting = frames;
-      frames = [];
+      const waiting = Array.from(frames.values());
+      frames.clear();
       waiting.forEach((callback) => callback(clock));
     }
   };

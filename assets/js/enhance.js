@@ -22,6 +22,8 @@
     document.body.appendChild(bar);
 
     var ticking = false;
+    var lastTransform = "";
+    var lastVisible = null;
     function update() {
       ticking = false;
       var rect = article.getBoundingClientRect();
@@ -31,8 +33,16 @@
       var distance = rect.height - viewport;
       var progress = distance > 0 ? -rect.top / distance : (rect.top <= 0 ? 1 : 0);
       progress = Math.max(0, Math.min(1, progress));
-      fill.style.transform = "scaleX(" + progress.toFixed(4) + ")";
-      bar.classList.toggle("is-visible", rect.top < 0);
+      var transform = "scaleX(" + progress.toFixed(4) + ")";
+      if (transform !== lastTransform) {
+        lastTransform = transform;
+        fill.style.transform = transform;
+      }
+      var visible = rect.top < 0;
+      if (visible !== lastVisible) {
+        lastVisible = visible;
+        bar.classList.toggle("is-visible", visible);
+      }
     }
     function request() {
       if (!ticking) {
@@ -277,7 +287,7 @@
   function initTables() {
     var tables = document.querySelectorAll(".post-content table");
     if (!tables.length) return;
-    var syncers = [];
+    var items = [];
 
     tables.forEach(function (table) {
       if (table.closest(".table-wrap")) return;
@@ -314,36 +324,80 @@
         });
       }
 
-      function syncScroll() {
-        var overflows = wrap.scrollWidth > wrap.clientWidth + 1;
-        wrap.classList.toggle("is-overflowing", overflows);
-        wrap.classList.toggle("is-scrolled-left", overflows && wrap.scrollLeft > 1);
-        if (overflows) {
-          wrap.tabIndex = 0;
-          wrap.setAttribute("role", "region");
-          wrap.setAttribute("aria-label", "Scrollable table");
-        } else {
-          wrap.removeAttribute("tabindex");
-          wrap.removeAttribute("role");
-          wrap.removeAttribute("aria-label");
-        }
-      }
+      var item = {
+        wrap: wrap,
+        table: table,
+        overflowing: null,
+        scrolledLeft: null,
+        scrollFrame: 0
+      };
+      items.push(item);
 
-      wrap.addEventListener("scroll", syncScroll, { passive: true });
-      if (typeof window.ResizeObserver === "function") {
-        var ro = new window.ResizeObserver(syncScroll);
-        ro.observe(wrap);
-        ro.observe(table);
-      }
-      syncScroll();
-      syncers.push(syncScroll);
+      wrap.addEventListener("scroll", function () {
+        if (item.scrollFrame) return;
+        item.scrollFrame = window.requestAnimationFrame(function () {
+          item.scrollFrame = 0;
+          var nextScrolled = Boolean(item.overflowing) && wrap.scrollLeft > 1;
+          if (nextScrolled !== item.scrolledLeft) {
+            item.scrolledLeft = nextScrolled;
+            wrap.classList.toggle("is-scrolled-left", nextScrolled);
+          }
+        });
+      }, { passive: true });
     });
 
-    if (syncers.length) {
-      var syncAll = function () { syncers.forEach(function (fn) { fn(); }); };
-      window.addEventListener("resize", syncAll);
-      window.addEventListener("load", syncAll);
+    if (!items.length) return;
+
+    function syncAll() {
+      // Read every table before mutating any DOM state so layout runs at most once.
+      var measured = items.map(function (item) {
+        var overflows = item.wrap.scrollWidth > item.wrap.clientWidth + 1;
+        var scrolledLeft = overflows && item.wrap.scrollLeft > 1;
+        return { item: item, overflows: overflows, scrolledLeft: scrolledLeft };
+      });
+
+      measured.forEach(function (entry) {
+        var item = entry.item;
+        var wrap = item.wrap;
+        if (entry.overflows !== item.overflowing) {
+          item.overflowing = entry.overflows;
+          wrap.classList.toggle("is-overflowing", entry.overflows);
+          if (entry.overflows) {
+            wrap.tabIndex = 0;
+            wrap.setAttribute("role", "region");
+            wrap.setAttribute("aria-label", "Scrollable table");
+          } else {
+            wrap.removeAttribute("tabindex");
+            wrap.removeAttribute("role");
+            wrap.removeAttribute("aria-label");
+          }
+        }
+        if (entry.scrolledLeft !== item.scrolledLeft) {
+          item.scrolledLeft = entry.scrolledLeft;
+          wrap.classList.toggle("is-scrolled-left", entry.scrolledLeft);
+        }
+      });
     }
+
+    var syncFrame = 0;
+    function scheduleSync() {
+      if (syncFrame) return;
+      syncFrame = window.requestAnimationFrame(function () {
+        syncFrame = 0;
+        syncAll();
+      });
+    }
+
+    if (typeof window.ResizeObserver === "function") {
+      var observer = new window.ResizeObserver(scheduleSync);
+      items.forEach(function (item) {
+        observer.observe(item.table);
+      });
+    }
+
+    syncAll();
+    window.addEventListener("resize", scheduleSync);
+    window.addEventListener("load", scheduleSync);
   }
 
   // ---- Card spotlight -----------------------------------------------------
@@ -353,6 +407,7 @@
   function initSpotlight() {
     if (!finePointer.matches) return;
     var current = null;
+    var lastTarget = null;
     var frame = 0;
     var point = null;
 
@@ -366,11 +421,15 @@
 
     document.addEventListener("pointermove", function (event) {
       if (event.pointerType && event.pointerType !== "mouse") return;
-      var card = event.target.closest(SPOTLIGHT);
-      if (card !== current) {
-        if (current) current.classList.remove("is-spotlit");
-        current = card;
-        if (current) current.classList.add("is-spotlit");
+      var target = event.target;
+      if (target !== lastTarget) {
+        lastTarget = target;
+        var card = target && target.closest ? target.closest(SPOTLIGHT) : null;
+        if (card !== current) {
+          if (current) current.classList.remove("is-spotlit");
+          current = card;
+          if (current) current.classList.add("is-spotlit");
+        }
       }
       if (!current) return;
       point = { x: event.clientX, y: event.clientY };
@@ -380,6 +439,7 @@
     root.addEventListener("mouseleave", function () {
       if (current) current.classList.remove("is-spotlit");
       current = null;
+      lastTarget = null;
     });
   }
 
