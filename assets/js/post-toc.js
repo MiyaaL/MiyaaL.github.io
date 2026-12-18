@@ -55,6 +55,7 @@
   var links = Array.from(list.querySelectorAll("a"));
   var activeIndex = -1;
   var ticking = false;
+  var resizeTimer = 0;
 
   function setActive(index) {
     if (index === activeIndex) {
@@ -100,11 +101,13 @@
     var index = 0;
     var threshold = 112;
 
-    headings.forEach(function (heading, headingIndex) {
-      if (heading.getBoundingClientRect().top <= threshold) {
-        index = headingIndex;
+    for (var i = 0; i < headings.length; i += 1) {
+      if (headings[i].getBoundingClientRect().top <= threshold) {
+        index = i;
+      } else {
+        break;
       }
-    });
+    }
 
     setActive(index);
     ticking = false;
@@ -115,6 +118,11 @@
       window.requestAnimationFrame(updateActiveSection);
       ticking = true;
     }
+  }
+
+  function scheduleResizeUpdate() {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(requestActiveSectionUpdate, 120);
   }
 
   function setExpanded(expanded) {
@@ -142,7 +150,7 @@
   mobileQuery.addEventListener("change", syncViewportMode);
 
   window.addEventListener("scroll", requestActiveSectionUpdate, { passive: true });
-  window.addEventListener("resize", requestActiveSectionUpdate);
+  window.addEventListener("resize", scheduleResizeUpdate);
 
   var post = postBody.closest(".post");
   toc.hidden = false;

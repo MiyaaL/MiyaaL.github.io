@@ -20,7 +20,7 @@ function page(options) {
   const settings = Object.assign({ fine: true, reduced: false, article: true }, options);
   const article = settings.article ? `<article class="post" lang="zh-CN"><div class="post-content">
       <p>Intro</p>
-      <img id="figure" src="/a.webp" alt="模型结构图">
+      <p id="figure-para"><img id="figure" src="/a.webp" alt="模型结构图"></p>
       <a href="/x"><img id="linked" src="/b.webp" alt="linked"></a>
       <div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code>print(1)\n</code></pre></div></div>
       <div class="language-cpp highlighter-rouge"><div class="highlight"><pre class="highlight"><code>${longCode}\n</code></pre></div></div>
@@ -35,6 +35,18 @@ function page(options) {
   const { window } = dom;
   stubMedia(window, [[/reduced-motion/, settings.reduced], [/pointer: fine/, settings.fine]]);
   const frames = stubFrames(window, 0);
+  const timers = new Map();
+  let nextTimer = 1;
+  window.setTimeout = (fn, delay) => {
+    const id = nextTimer;
+    nextTimer += 1;
+    timers.set(id, { fn, delay });
+    return id;
+  };
+  window.clearTimeout = (id) => { timers.delete(id); };
+  if (settings.mathPromise) {
+    window.MathJax = { startup: { promise: settings.mathPromise } };
+  }
   const dialogs = window.HTMLDialogElement.prototype;
   dialogs.showModal = function () { this.setAttribute("open", ""); };
   dialogs.close = function () { this.removeAttribute("open"); this.dispatchEvent(new window.Event("close")); };
@@ -47,6 +59,12 @@ function page(options) {
     $$: (selector) => Array.from(window.document.querySelectorAll(selector)),
     flush: () => frames.tick(0),
     pendingFrames: frames.pending,
+    pendingTimers: () => timers.size,
+    flushTimers: () => {
+      const pending = Array.from(timers.values());
+      timers.clear();
+      pending.forEach((entry) => entry.fn());
+    },
     move: (id, x, y, pointerType) => {
       const event = new window.Event("pointermove", { bubbles: true });
       Object.assign(event, { clientX: x, clientY: y, pointerType: pointerType || "mouse" });
@@ -311,10 +329,12 @@ test("article tables get scrollable wrappers and wide-column sizing classes", ()
   Object.defineProperty(wideWrap, "scrollWidth", { value: 1400, configurable: true });
   wideWrap.scrollLeft = 0;
 
-  // Multiple resize events coalesce into a single rAF batch (no synchronous layout thrashing).
+  // Multiple resize events stay debounced during window drag (zero layout reads per drag frame).
   view.window.dispatchEvent(new view.window.Event("resize"));
   view.window.dispatchEvent(new view.window.Event("resize"));
-  assert.strictEqual(wideWrap.classList.contains("is-overflowing"), false, "resize waits for the next animation frame");
+  view.flush();
+  assert.strictEqual(wideWrap.classList.contains("is-overflowing"), false, "table sync waits until drag resize settles");
+  view.flushTimers();
   view.flush();
   assert.strictEqual(wideWrap.classList.contains("is-overflowing"), true);
   assert.strictEqual(wideWrap.classList.contains("is-scrolled-left"), false);
@@ -330,6 +350,7 @@ test("article tables get scrollable wrappers and wide-column sizing classes", ()
     return origSetAttr(...args);
   };
   view.window.dispatchEvent(new view.window.Event("resize"));
+  view.flushTimers();
   view.flush();
   assert.strictEqual(attrWrites, 0, "redundant resize frames skip attribute mutations");
 
@@ -339,6 +360,77 @@ test("article tables get scrollable wrappers and wide-column sizing classes", ()
   view.flush();
   assert.strictEqual(wideWrap.classList.contains("is-scrolled-left"), true);
   assert.strictEqual(attrWrites, 0, "table scroll updates only scrolled-left state");
+});
+
+test("off-screen content-visibility waits for MathJax and resize listeners stay debounced", async () => {
+  let resolveMath;
+  const mathPromise = new Promise((resolve) => { resolveMath = resolve; });
+  const view = page({ mathPromise });
+  const content = view.$(".post-content");
+
+  assert.strictEqual(view.$("#figure-para").classList.contains("post-figure"), true,
+    "standalone figure paragraphs are tagged for margin-safe containment");
+  assert.strictEqual(view.$("#figure").getAttribute("decoding"), "async");
+  assert.strictEqual(content.classList.contains("is-cv-ready"), false,
+    "content-visibility stays off until MathJax finishes measuring");
+
+  resolveMath();
+  await new Promise((resolve) => setImmediate(resolve));
+  view.flush();
+  assert.strictEqual(content.classList.contains("is-cv-ready"), false, "waits one painted frame after MathJax");
+  view.flush();
+  assert.strictEqual(content.classList.contains("is-cv-ready"), true,
+    "enables content-visibility: auto after initial post-MathJax paint");
+
+  // CSS and MathJax config contracts for smooth resizing.
+  const postCss = read("assets/css/post.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.match(postCss, /\.post-content\.is-cv-ready\s*>\s*\*\s*\{[^}]*content-visibility:\s*auto/);
+  assert.match(postCss, /@media print[\s\S]*?\.post-content\.is-cv-ready\s*>\s*\*\s*\{[^}]*content-visibility:\s*visible/);
+  assert.match(postCss, /\.post-content\s+mjx-container\[display="true"\]\s*\{[^}]*contain:\s*layout style/);
+  assert.doesNotMatch(postCss.slice(postCss.indexOf("@media (max-width: 1240px)")), /backdrop-filter:/);
+  assert.doesNotMatch(read("assets/css/main.css"), /text-rendering:\s*optimizeLegibility/);
+  assert.match(read("_includes/head.html"), /enableMenu:\s*false/);
+
+  // post-toc.js debounces resize and stops scanning headings once past threshold.
+  const tocDom = new JSDOM(`<!doctype html><html><body>
+    <article class="post">
+      <div class="container post-body" data-post-body>
+        <aside class="post-toc" data-post-toc hidden>
+          <button class="post-toc-toggle" type="button" aria-expanded="false">Contents</button>
+          <nav class="post-toc-nav"><ol class="post-toc-list"></ol></nav>
+        </aside>
+        <div class="post-main"><div class="post-content">
+          <h2 id="h1">One</h2><h2 id="h2">Two</h2><h2 id="h3">Three</h2><h2 id="h4">Four</h2>
+        </div></div>
+      </div>
+    </article></body></html>`, { runScripts: "outside-only", pretendToBeVisual: true });
+  const tw = tocDom.window;
+  stubMedia(tw, [[/max-width: 1240px/, false]]);
+  const tocFrames = stubFrames(tw, 0);
+  const tocTimers = new Map();
+  let tocTimerId = 1;
+  tw.setTimeout = (fn, delay) => { const id = tocTimerId++; tocTimers.set(id, { fn, delay }); return id; };
+  tw.clearTimeout = (id) => { tocTimers.delete(id); };
+
+  const tops = [-200, 40, 500, 1200];
+  const reads = [0, 0, 0, 0];
+  Array.from(tw.document.querySelectorAll("h2")).forEach((h, i) => {
+    h.getBoundingClientRect = () => { reads[i] += 1; return { top: tops[i] }; };
+  });
+
+  tw.eval(read("assets/js/post-toc.js"));
+  assert.deepStrictEqual(reads, [1, 1, 1, 0], "early-break stops before measuring headings further below the fold");
+
+  // Resize does not read heading rects until the 120ms debounce finishes.
+  reads.fill(0);
+  tw.dispatchEvent(new tw.Event("resize"));
+  tw.dispatchEvent(new tw.Event("resize"));
+  tocFrames.tick(0);
+  assert.deepStrictEqual(reads, [0, 0, 0, 0], "resize stays debounced during active drag");
+  assert.strictEqual(tocTimers.size, 1);
+  Array.from(tocTimers.values())[0].fn();
+  tocFrames.tick(0);
+  assert.deepStrictEqual(reads, [1, 1, 1, 0], "debounced resize updates active heading once with early break");
 });
 
 test("the contents rail and reading column sit in one centered left-TOC container", () => {
