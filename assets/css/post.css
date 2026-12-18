@@ -70,6 +70,8 @@
 }
 
 .lightbox-image {
+  position: relative;
+  z-index: 1;
   width: auto;
   max-width: 100%;
   height: auto;
@@ -78,6 +80,19 @@
   border-radius: var(--radius);
   background: #fff;
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+  transform-origin: center center;
+  touch-action: none;
+  user-select: none;
+}
+
+.lightbox.is-zoomed .lightbox-image {
+  cursor: grab;
+  will-change: transform;
+}
+
+.lightbox.is-dragging,
+.lightbox.is-dragging .lightbox-image {
+  cursor: grabbing;
 }
 
 .lightbox-caption {
@@ -88,8 +103,42 @@
   text-align: center;
 }
 
+.lightbox-zoom {
+  position: fixed;
+  z-index: 2;
+  top: 14px;
+  right: 66px;
+  display: inline-flex;
+  height: 40px;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(12, 17, 25, 0.72);
+  color: #e6edf3;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.lightbox-zoom[hidden] {
+  display: none;
+}
+
+.lightbox-zoom:hover {
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.lightbox-zoom:focus-visible {
+  outline: 2px solid #78a9e6;
+  outline-offset: 2px;
+}
+
 .lightbox-close {
   position: fixed;
+  z-index: 2;
   top: 14px;
   right: 16px;
   display: grid;
@@ -122,14 +171,33 @@
   }
 }
 
+.post {
+  --post-toc-width: 260px;
+  --post-toc-gap: 36px;
+  --post-side-pad: 24px;
+}
+
 .post-container {
   max-width: var(--reading-width);
 }
 
-/* Posts: the header shares the site container's left edge with the body. */
+/* Posts: when a left contents rail is active on wide viewports, slice off the
+   rail on the left edge and center both the header and reading column inside
+   the remaining horizontal space. */
 .post-header.post-container {
-  width: min(calc(100% - 40px), var(--content-width));
+  width: min(calc(100% - 40px), var(--reading-width));
   max-width: none;
+}
+
+.post:has(.post-body.has-post-toc) .post-header.post-container {
+  display: grid;
+  width: 100%;
+  max-width: none;
+  padding-right: var(--post-side-pad);
+  padding-left: calc(var(--post-side-pad) + var(--post-toc-width) + var(--post-toc-gap));
+  grid-template-columns: minmax(0, var(--reading-width));
+  justify-content: center;
+  justify-items: start;
 }
 
 .post-header.post-container > * {
@@ -303,24 +371,114 @@
   background: var(--border);
 }
 
-.post-content table {
+/* Tables: enhance.js wraps each table in .table-wrap so narrow tables stretch
+   to 100% cleanly and wide tables scroll smoothly without crushing CJK columns.
+   Unwrapped direct-child tables keep a minimal no-JS scroll fallback. */
+.post-content .table-wrap {
+  width: 100%;
+  margin: 0 0 1.5em;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  scrollbar-width: thin;
+}
+
+.post-content .table-wrap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.post-content > table {
   display: block;
   width: 100%;
   overflow-x: auto;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+
+.post-content .table-wrap > table {
+  display: table;
+  width: 100%;
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
 }
 
 .post-content th,
 .post-content td {
-  padding: 9px 12px;
+  padding: 10px 14px;
   border: 1px solid var(--border);
   text-align: left;
+  vertical-align: top;
 }
 
 .post-content th {
-  background: var(--surface);
+  background: var(--bg);
+  color: var(--text);
   font-weight: 600;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.post-content .table-wrap th,
+.post-content .table-wrap td {
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.post-content .table-wrap th:last-child,
+.post-content .table-wrap td:last-child {
+  border-right: 0;
+}
+
+.post-content .table-wrap tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.post-content .table-wrap td {
+  background: var(--surface);
+}
+
+.post-content .table-wrap.is-wide th:first-child,
+.post-content .table-wrap.is-wide td:first-child {
+  min-width: 9.5em;
+}
+
+.post-content .table-wrap.is-wide td.col-compact {
+  white-space: nowrap;
+}
+
+.post-content .table-wrap.is-wide th.col-medium,
+.post-content .table-wrap.is-wide td.col-medium {
+  min-width: 11em;
+}
+
+.post-content .table-wrap.is-wide th.col-prose,
+.post-content .table-wrap.is-wide td.col-prose {
+  min-width: 16em;
+}
+
+@media (min-width: 561px) {
+  .post-content .table-wrap.is-wide.is-overflowing th:first-child,
+  .post-content .table-wrap.is-wide.is-overflowing td:first-child {
+    position: sticky;
+    z-index: 1;
+    left: 0;
+  }
+
+  .post-content .table-wrap.is-wide.is-overflowing.is-scrolled-left th:first-child,
+  .post-content .table-wrap.is-wide.is-overflowing.is-scrolled-left td:first-child {
+    border-right-color: var(--border-strong);
+    box-shadow: 8px 0 14px -8px rgba(0, 0, 0, 0.28);
+  }
 }
 
 .post-content :not(pre) > code {
@@ -537,8 +695,9 @@
     padding-top: 52px;
   }
 
-  .post-header.post-container {
-    width: min(calc(100% - 28px), var(--content-width));
+  .post-header.post-container,
+  .post:has(.post-body.has-post-toc) .post-header.post-container {
+    width: min(calc(100% - 28px), var(--reading-width));
   }
 
   .back-link {
@@ -683,21 +842,24 @@
   max-width: var(--reading-width);
 }
 
-/* Reading column on the left edge of the site container, contents rail on the
-   right, so the article lines up with the header and nothing sits in a gutter. */
+/* Contents rail pinned to the left edge of the page; the reading column is
+   centered inside the remaining horizontal space to its right. */
 .post-body.has-post-toc {
   display: grid;
-  width: min(calc(100% - 40px), var(--content-width));
+  width: 100%;
   max-width: none;
-  grid-template-columns: minmax(0, var(--reading-width)) minmax(260px, 1fr);
-  gap: 80px;
+  padding-inline: var(--post-side-pad);
+  grid-template-columns: var(--post-toc-width) minmax(0, 1fr);
+  column-gap: var(--post-toc-gap);
   align-items: start;
 }
 
 .post-main {
   min-width: 0;
-  grid-column: 1;
+  width: min(100%, var(--reading-width));
+  grid-column: 2;
   grid-row: 1;
+  justify-self: center;
 }
 
 /* The rail is the sticky box and sits directly in the grid, so it can travel
@@ -710,7 +872,7 @@
   min-width: 0;
   max-height: calc(100vh - 124px);
   margin-top: 42px;
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -836,12 +998,20 @@
   font-size: 13px;
 }
 
-@media (max-width: 1160px) {
+@media (max-width: 1240px) {
+  .post:has(.post-body.has-post-toc) .post-header.post-container {
+    display: block;
+    width: min(calc(100% - 40px), var(--reading-width));
+    padding-right: 0;
+    padding-left: 0;
+  }
+
   .post-body.has-post-toc {
     display: flex;
     flex-direction: column;
-    width: min(calc(100% - 40px), var(--content-width));
+    width: min(calc(100% - 40px), var(--reading-width));
     max-width: none;
+    padding-inline: 0;
     gap: 0;
   }
 
@@ -904,8 +1074,10 @@
 }
 
 @media (max-width: 620px) {
-  .post-body.has-post-toc {
-    width: min(calc(100% - 28px), var(--content-width));
+  .post-body.has-post-toc,
+  .post-header.post-container,
+  .post:has(.post-body.has-post-toc) .post-header.post-container {
+    width: min(calc(100% - 28px), var(--reading-width));
   }
 
   .post-toc-list {
@@ -922,9 +1094,20 @@
     display: none !important;
   }
 
+  .post:has(.post-body.has-post-toc) .post-header.post-container {
+    display: block;
+    width: 100%;
+    padding-right: 0;
+    padding-left: 0;
+  }
+
   .post-body.has-post-toc {
     display: block;
     width: auto;
-    max-width: var(--reading-width);
+    padding-inline: 0;
+  }
+
+  .post-main {
+    width: 100%;
   }
 }
