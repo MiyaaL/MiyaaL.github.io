@@ -1,7 +1,8 @@
 "use strict";
 
 // The feedback program: prescriptions follow what was logged, missed work is
-// noticed, and the cycle ends with spaced, retryable goal tests.
+// noticed, and each lift finishes with a peak week, taper, spaced goal test,
+// and an appended post-test recovery week.
 const assert = require("node:assert");
 const { test } = require("node:test");
 const core = require("../assets/js/plan-core.js");
@@ -235,46 +236,72 @@ test("the plan warns when the goal needs more than about 0.5 % a week", () => {
   assert.match(generate(short, "2026-11-02").warnings.join("\n"), /shorter than 8 weeks/, "the length warning is kept");
 });
 
-test("goal tests are spread out, leave a retry slot, and are never on the last day", () => {
+test("goal tests are spaced 72h apart by the goal deadline and followed by a post-test recovery week", () => {
   const plan = generate(sampleState(core), "2026-11-02");
   const tests = plan.sessions.filter((session) => session.isTest);
   assert.deepStrictEqual(tests.map((session) => [session.workout.liftKey, session.date]),
-    [["pullup", "2027-01-19"], ["squat", "2027-01-23"], ["bench", "2027-01-25"]]);
+    [["squat", "2027-01-23"], ["pullup", "2027-01-26"], ["bench", "2027-01-29"]]);
+  assert.strictEqual(plan.cycle.endDate, "2027-01-29", "the goal deadline itself does not move");
+  assert.strictEqual(plan.cycle.scheduleEndDate, "2027-02-05", "one full week of post-test recovery extends past the deadline");
   const last = plan.sessions[plan.sessions.length - 1];
-  assert.strictEqual(last.date, "2027-01-29");
-  assert.strictEqual(plan.cycle.endDate, "2027-01-29", "the deadline itself does not move");
+  assert.strictEqual(last.date, "2027-02-05");
+  assert.strictEqual(last.phase.key, "recovery");
+
   tests.forEach((session, index) => {
-    assert.notStrictEqual(session.date, last.date);
+    assert.ok(session.date <= plan.cycle.endDate, session.workout.liftKey + " tests on or before the goal deadline");
     tests.slice(index + 1).forEach((other) => {
-      assert.ok(Math.abs(core.daysBetween(session.date, other.date)) > 1, "no two tests on adjacent days");
+      assert.ok(Math.abs(core.daysBetween(session.date, other.date)) >= 3, "every pair of tests is separated by at least 3 days");
     });
-    const retry = plan.sessions.find((candidate) => candidate.date > session.date &&
+    const after = plan.sessions.filter((candidate) => candidate.date > session.date &&
       candidate.workout.liftKey === session.workout.liftKey);
-    assert.strictEqual(retry.phase.key, "retry", session.workout.liftKey + " has a later slot to retry in");
-    assert.match(retry.workout.guidance, /Retry slot/);
+    assert.ok(after.length >= 1, session.workout.liftKey + " has post-test recovery sessions");
+    after.forEach((rec) => {
+      assert.strictEqual(rec.phase.key, "recovery", session.workout.liftKey + " enters post-test recovery, never a 4-day max retry");
+      assert.strictEqual(rec.workout.accessories.length, 0, "no heavy accessories during post-test recovery");
+      assert.match(rec.workout.guidance, /Post-test recovery week/);
+    });
   });
+
+  // Bench recovery loads stay easy (60% strength, 57.5% volume) and pull-up recovery stays bodyweight.
+  assert.deepStrictEqual(loads(on(plan, "2027-02-01")), [60]);
+  assert.deepStrictEqual(loads(on(plan, "2027-02-05")), [57.5]);
+  assert.deepStrictEqual(loads(on(plan, "2027-02-02")), [0]);
 });
 
-test("the wave is counted back from each lift's test with no deload before the taper", () => {
+test("each lift peaks, tapers with an opener rehearsal, and never puts a deload before the peak or taper", () => {
   const plan = generate(sampleState(core), "2026-11-02");
   ["bench", "pullup", "squat"].forEach((key) => {
     const testDate = plan.sessions.find((session) => session.isTest && session.workout.liftKey === key).date;
     const phases = plan.sessions.filter((session) => session.workout.liftKey === key &&
       !session.type.includes("volume") && session.date < testDate).map((session) => session.phase.key);
-    const build = phases.filter((phase) => phase !== "opener");
-    assert.strictEqual(build[build.length - 1], "load-3", key + ": the heaviest build week is the last one before the taper");
-    assert.ok(!phases.join(",").includes("deload,opener"), key + ": no deload directly before the taper");
+    assert.strictEqual(phases[phases.length - 1], "opener", key + ": finishes with a taper opener rehearsal");
+    assert.strictEqual(phases[phases.length - 2], "peak", key + ": has a dedicated peak week directly ahead of taper");
+    assert.strictEqual(phases[phases.length - 3], "load-2", key + ": build week 2 leads into peak week");
+    assert.ok(!phases.join(",").includes("deload,opener") && !phases.join(",").includes("deload,peak"),
+      key + ": no deload directly before peak or taper");
     assert.strictEqual(phases[0], "load-1", key + ": the cycle never opens with a deload");
   });
-  // Every lift is unloaded in the days before its own test, not only the first one.
-  plan.sessions.filter((session) => session.isTest).forEach((testSession) => {
-    plan.sessions.filter((session) => session.workout.liftKey === testSession.workout.liftKey &&
-      session.date < testSession.date && core.daysBetween(session.date, testSession.date) <= 6)
-      .forEach((session) => assert.strictEqual(session.phase.key, "opener"));
-  });
-  const benchTaper = on(plan, "2027-01-22");
-  assert.deepStrictEqual(benchTaper.workout.workSets.map((set) => set.label), ["Taper sets"],
-    "a volume day inside the taper is light, not a second heavy single");
+
+  // Bench peak -> taper -> test progression eliminates the 82.5 -> 100 gap.
+  const benchPeak = on(plan, "2027-01-18");
+  assert.strictEqual(benchPeak.phase.key, "peak");
+  assert.deepStrictEqual(benchPeak.workout.workSets.map((set) => [set.sets, set.reps, set.loadKg]),
+    [[1, 1, 92.5], [3, 2, 87.5]]);
+  assert.strictEqual(benchPeak.workout.accessories.length, 0, "peak week drops accessories to clear fatigue");
+
+  const benchPeakVol = on(plan, "2027-01-22");
+  assert.strictEqual(benchPeakVol.phase.key, "peak");
+  assert.deepStrictEqual(benchPeakVol.workout.workSets.map((set) => [set.sets, set.reps, set.loadKg]), [[3, 6, 67.5]]);
+
+  const benchOpener = on(plan, "2027-01-25");
+  assert.strictEqual(benchOpener.phase.key, "opener");
+  assert.deepStrictEqual(benchOpener.workout.workSets.map((set) => [set.sets, set.reps, set.loadKg]),
+    [[1, 1, 92.5], [2, 2, 77.5]]);
+  assert.strictEqual(benchOpener.workout.accessories.length, 0);
+
+  // Pull-up (1x/week) gets T-14 peak and T-7 opener.
+  assert.strictEqual(on(plan, "2027-01-12").phase.key, "peak");
+  assert.strictEqual(on(plan, "2027-01-19").phase.key, "opener");
 });
 
 test("attempts are based on what the lifter can do, capped at the goal", () => {
@@ -301,27 +328,38 @@ test("pull-up loads never go below bodyweight under the feedback program", () =>
   });
 });
 
-test("skipping the test moves it to an earlier open session of that lift", () => {
-  let state = sampleState(core);
-  const plan = generate(state, "2027-01-18");
-  const benchTest = plan.sessions.find((session) => session.isTest && session.workout.liftKey === "bench");
-  const retry = on(plan, "2027-01-29");
-  state = core.recordSession(plan.state, benchTest, { status: "skipped", mainSets: [] });
-  state = core.recordSession(state, retry, { status: "skipped", mainSets: [] });
-  const next = generate(state, "2027-01-18").sessions.filter((session) => session.isTest &&
+test("skipping a test moves it to the next open session instead of dropping it", () => {
+  // Skipping bench on test day (after squat & pull-up tests are done) slides it to the first open slot next week.
+  let onTestDay = sampleState(core);
+  const planOnDay = generate(onTestDay, "2026-11-02");
+  onTestDay = logAsPrescribed(core, planOnDay.state, on(planOnDay, "2027-01-23"));
+  onTestDay = logAsPrescribed(core, onTestDay, on(planOnDay, "2027-01-26"));
+  const benchTest = on(planOnDay, "2027-01-29");
+  assert.strictEqual(benchTest.isTest, true);
+  onTestDay = core.recordSession(onTestDay, benchTest, { status: "skipped", mainSets: [] });
+  const shifted = generate(onTestDay, "2027-01-29");
+  const moved = shifted.sessions.filter((session) => session.isTest && session.status !== "skipped" &&
+    session.workout.liftKey === "bench");
+  assert.strictEqual(moved.length, 1);
+  assert.strictEqual(moved[0].date, "2027-02-01", "postponing on test day moves the test to the first open slot next week");
+  assert.strictEqual(on(shifted, "2027-02-05").phase.key, "recovery");
+
+  // Skipping earlier in the cycle keeps the test on or before the goal deadline.
+  let early = sampleState(core);
+  const planEarly = generate(early, "2027-01-18");
+  early = core.recordSession(planEarly.state, on(planEarly, "2027-01-29"), { status: "skipped", mainSets: [] });
+  early = core.recordSession(early, on(planEarly, "2027-01-25"), { status: "skipped", mainSets: [] });
+  const next = generate(early, "2027-01-18").sessions.filter((session) => session.isTest &&
     session.status !== "skipped" && session.workout.liftKey === "bench");
   assert.strictEqual(next.length, 1);
-  // Two open bench sessions remain (01-18 and 01-22); the earlier one becomes
-  // the test so the later one is still there to retry in.
-  assert.strictEqual(next[0].date, "2027-01-18");
-  assert.strictEqual(next[0].status, "planned");
-  assert.strictEqual(on(generate(state, "2027-01-18"), "2027-01-22").phase.key, "retry");
+  assert.strictEqual(next[0].date, "2027-01-22");
 });
 
-test("a test single logged without RPE counts as a max and updates the estimate", () => {
+test("a test single logged without RPE counts as a max and leads into recovery even if below goal", () => {
   let state = sampleState(core);
-  const plan = generate(state, "2027-01-25");
+  const plan = generate(state, "2027-01-29");
   const benchTest = plan.sessions.find((session) => session.isTest && session.workout.liftKey === "bench");
+  assert.strictEqual(benchTest.date, "2027-01-29");
   state = core.recordSession(plan.state, benchTest, {
     status: "completed",
     mainSets: [
@@ -331,12 +369,15 @@ test("a test single logged without RPE counts as a max and updates the estimate"
     ]
   });
   assert.strictEqual(state.activeCycle.lifts.bench.current1rm, 90, "the heaviest completed single is the measured 1RM");
-  const after = generate(state, "2027-01-26");
+  const after = generate(state, "2027-01-30");
   assert.deepStrictEqual(after.performance.bench.slice(-1)[0], { date: benchTest.date, value: 90, isTest: true });
-  assert.strictEqual(on(after, "2027-01-29").phase.key, "retry");
-  assert.deepStrictEqual(loads(on(after, "2027-01-29")), [92.5, 97.5, 100], "the goal was not reached, so the retry aims at it again");
-  const adjusted = generate(review(state, "2027-01-26"), "2027-01-26");
-  assert.deepStrictEqual(loads(on(adjusted, "2027-01-29")), [85, 90, 92.5], "after adjusting, the retry follows the measured 90 kg");
+  const nextBench = on(after, "2027-02-01");
+  assert.strictEqual(nextBench.phase.key, "recovery", "after a completed max test, the next session is recovery rather than a 4-day max retry");
+  assert.deepStrictEqual(loads(nextBench), [60]);
+
+  // Logging the light post-test recovery session must not pull down the tested 1RM.
+  const afterRecovery = logAsPrescribed(core, after.state, nextBench);
+  assert.strictEqual(afterRecovery.activeCycle.lifts.bench.current1rm, 90);
 });
 
 test("pull-ups get a second weekly exposure on the day furthest from the pull day", () => {
@@ -404,4 +445,34 @@ test("stored Chinese copy is shown in English", () => {
   assert.strictEqual(core.localize("递进第 2 周"), "Build week 2");
   assert.strictEqual(core.localize("杠铃卧推 · 周期目标"), "Bench press · Goal test");
   assert.strictEqual(core.localize("2–3 分钟"), "2–3 min");
+});
+
+test("the page shows the appended recovery week in cycle meta and renders Peak, Taper, and Recovery badges", async () => {
+  const { loadOwnerPage, settle } = require("./helpers/dom.js");
+  const page = await loadOwnerPage({ today: "2027-01-18" });
+  const meta = page.$("[data-plan-cycle-meta]").textContent;
+  assert.match(meta, /Feb 5, 2027/, "cycle span includes the appended post-test recovery week");
+  assert.match(meta, /goal tests by Jan 29, 2027 \(\+1 recovery week\)/);
+
+  const peakCell = page.$('.plan-day[data-plan-date="2027-01-18"][data-session-id]');
+  assert.ok(peakCell.classList.contains("is-peak"));
+  assert.match(peakCell.textContent, /Peak/);
+  peakCell.click();
+  await settle();
+  assert.match(page.$("[data-plan-detail-body]").textContent, /Peak week\./);
+  assert.match(page.$("[data-plan-detail-body]").textContent, /No accessory work in this session/);
+  page.$("[data-plan-close-details]").click();
+
+  const taperCell = page.$('.plan-day[data-plan-date="2027-01-25"][data-session-id]');
+  assert.match(taperCell.textContent, /Taper/);
+
+  // Navigate to February 2027 to inspect the appended post-test recovery sessions.
+  page.$("[data-plan-next]").click();
+  const recoveryCell = page.$('.plan-day[data-plan-date="2027-02-01"][data-session-id]');
+  assert.ok(recoveryCell, "February recovery week appears on the calendar");
+  assert.match(recoveryCell.textContent, /Recovery/);
+  recoveryCell.click();
+  await settle();
+  assert.match(page.$("[data-plan-detail-body]").textContent, /Post-test recovery week\./);
+  page.close();
 });

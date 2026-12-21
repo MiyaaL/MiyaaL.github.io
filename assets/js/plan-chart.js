@@ -46,8 +46,12 @@
     return Object.keys(map).sort().map(function (date) { return map[date]; });
   }
 
+  function cycleEnd(cycle) {
+    return core.scheduleEndDate ? core.scheduleEndDate(cycle) : cycle.endDate;
+  }
+
   function hasCycle(plan) {
-    return Boolean(plan && plan.cycle && plan.cycle.startDate && plan.cycle.endDate);
+    return Boolean(plan && plan.cycle && plan.cycle.startDate && cycleEnd(plan.cycle));
   }
 
   function liftSeries(plan, definition, today) {
@@ -80,7 +84,7 @@
         detail: entry.isTest ? "Tested 1RM" : "Estimated 1RM from the logged session"
       };
     }).filter(function (point) {
-      return dateInRange(point.date, cycle.startDate, cycle.endDate);
+      return dateInRange(point.date, cycle.startDate, cycleEnd(cycle));
     }));
     var decorate = function (point) {
       point.percent = Math.round(percent(point.value) * 10) / 10;
@@ -116,7 +120,7 @@
     }
     return {
       startDate: plan.cycle.startDate,
-      endDate: plan.cycle.endDate,
+      endDate: cycleEnd(plan.cycle),
       today: today || null,
       series: cycleSeries(plan, today)
     };
@@ -130,11 +134,12 @@
       return { startDate: null, endDate: null, today: today || null, series: [] };
     }
     var startDate = cycles[0].cycle.startDate;
-    var endDate = cycles[0].cycle.endDate;
+    var endDate = cycleEnd(cycles[0].cycle);
     var result = [];
     cycles.forEach(function (plan, index) {
+      var planEnd = cycleEnd(plan.cycle);
       if (plan.cycle.startDate < startDate) startDate = plan.cycle.startDate;
-      if (plan.cycle.endDate > endDate) endDate = plan.cycle.endDate;
+      if (planEnd > endDate) endDate = planEnd;
       cycleSeries(plan, today).forEach(function (item) {
         item.id = index + "-" + item.key;
         item.cycleLabel = plan.cycleLabel || "Cycle " + String(index + 1).padStart(2, "0");

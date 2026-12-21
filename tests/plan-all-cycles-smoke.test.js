@@ -124,8 +124,8 @@ test('the all-cycles view overlays every cycle on the chart and calendar without
     .map((point) => point.dataset.date)
     .sort();
   assert.strictEqual(startDates[0], "2026-07-06", "the x domain starts with the oldest cycle");
-  assert.strictEqual(startDates[startDates.length - 1].slice(0, 9), "2026-10-2",
-    "the x domain ends with the newest cycle's last session");
+  assert.ok(startDates[startDates.length - 1] > "2026-10-25" && startDates[startDates.length - 1] <= "2026-11-01",
+    "the x domain extends through the newest cycle's post-test recovery week");
 
   window.close();
 });

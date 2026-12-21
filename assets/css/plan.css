@@ -631,6 +631,7 @@
 /* Outcome and week type tint the cell and mark its leading edge. */
 .plan-day.is-completed,
 .plan-day.is-missed,
+.plan-day.is-peak,
 .plan-day.is-test,
 .plan-day.is-deload,
 .plan-day.is-skipped {
@@ -649,6 +650,13 @@
 .plan-day-status.is-missed {
   --plan-tone: var(--warn);
   --plan-tone-soft: var(--warn-soft);
+}
+
+.plan-day.is-peak,
+.plan-agenda-session.is-peak,
+.plan-day-status.is-peak {
+  --plan-tone: var(--accent);
+  --plan-tone-soft: var(--accent-soft);
 }
 
 .plan-day.is-test,
@@ -670,6 +678,7 @@
 
 .plan-day.is-completed,
 .plan-day.is-missed,
+.plan-day.is-peak,
 .plan-day.is-test {
   background: var(--plan-tone-soft);
 }

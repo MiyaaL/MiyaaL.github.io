@@ -204,9 +204,10 @@
   // One file per calendar year the cycle touches; missing years are tolerated.
   async function ensureHolidayYears(cycle) {
     var years = [Number(todayInShanghai().slice(0, 4))];
-    if (cycle && cycle.startDate && cycle.endDate) {
+    var fullEnd = cycle && core.scheduleEndDate(cycle);
+    if (cycle && cycle.startDate && fullEnd) {
       for (var year = Number(String(cycle.startDate).slice(0, 4));
-        year <= Number(String(cycle.endDate).slice(0, 4)) && years.length < 6; year += 1) {
+        year <= Number(String(fullEnd).slice(0, 4)) && years.length < 6; year += 1) {
         if (years.indexOf(year) < 0) years.push(year);
       }
     }
@@ -485,12 +486,17 @@
         return total + item.sessions.length;
       }, 0);
       dom.title.textContent = "All cycles";
-      dom.cycleMeta.textContent = formatDateRange(firstCycle.startDate, lastCycle.endDate) +
+      dom.cycleMeta.textContent = formatDateRange(firstCycle.startDate, core.scheduleEndDate(lastCycle)) +
         " · " + allCyclePlans.length + " cycles · " + sessionCount + " sessions";
     } else {
+      var fullEnd = core.scheduleEndDate(plan.cycle);
+      var hasRecoveryTail = Boolean(fullEnd && fullEnd > plan.cycle.endDate);
       dom.title.textContent = plan.cycle.title || core.templateTitle(plan.cycle.template);
-      dom.cycleMeta.textContent = formatDateRange(plan.cycle.startDate, plan.cycle.endDate) +
+      dom.cycleMeta.textContent = formatDateRange(plan.cycle.startDate, fullEnd) +
         " · " + plan.totalWeeks + " weeks · " + plan.sessions.length + " sessions" +
+        (hasRecoveryTail
+          ? " · goal tests by " + formatLongDate(plan.cycle.endDate, false) + " (+1 recovery week)"
+          : "") +
         (plan.cycle.requestedEndDate && plan.cycle.requestedEndDate !== plan.cycle.endDate
           ? " · originally ending " + formatLongDate(plan.cycle.requestedEndDate, false) + " · moved by hand"
           : "");
@@ -505,11 +511,11 @@
   }
 
   function normalizeViewDate(cycle) {
-    var span = cycle;
+    var span = cycle ? { startDate: cycle.startDate, endDate: core.scheduleEndDate(cycle) } : null;
     if (!span && allCyclePlans) {
       span = {
         startDate: allCyclePlans[0].cycle.startDate,
-        endDate: allCyclePlans[allCyclePlans.length - 1].cycle.endDate
+        endDate: core.scheduleEndDate(allCyclePlans[allCyclePlans.length - 1].cycle)
       };
     }
     if (!span) {
@@ -787,7 +793,10 @@
     if (session.status === "missed") return { key: "missed", label: "Missed" };
     if (session.status === "skipped") return { key: "skipped", label: "Skipped" };
     if (phase === "test" || phase === "retry") return { key: "test", label: phase === "retry" ? "Retry" : "Test" };
-    if (phase === "deload" || phase === "opener") return { key: "deload", label: phase === "opener" ? "Opener" : "Deload" };
+    if (phase === "peak") return { key: "peak", label: "Peak" };
+    if (phase === "deload" || phase === "opener" || phase === "recovery") {
+      return { key: "deload", label: phase === "opener" ? "Taper" : (phase === "recovery" ? "Recovery" : "Deload") };
+    }
     return null;
   }
 
@@ -1001,7 +1010,7 @@
       escapeHtml(workout.mainExercise || session.label) + "</h3>" +
       (workout.needsSetup ? "<p>The current and goal 1RM have not been entered yet.</p>" : "") +
       setListHtml(workout.workSets, workout.liftKey) +
-      (workout.guidance && (session.phase.key === "test" || session.phase.key === "retry")
+      (workout.guidance && /^(peak|opener|test|recovery|retry)$/.test(session.phase.key)
         ? "<p>" + escapeHtml(workout.guidance) + "</p>" : "") + "</section>";
     if (workout.secondary && workout.secondary.workSets.length) {
       html += '<section class="plan-session-section"><h3>Second lift · ' +
@@ -1283,7 +1292,7 @@
       showMessage("This session has changed; reload and try again.", "error");
       return;
     }
-    if (!targetDate || targetDate < cycle.startDate || targetDate > cycle.endDate) {
+    if (!targetDate || targetDate < cycle.startDate || targetDate > core.scheduleEndDate(cycle)) {
       showMessage("The new date must be inside the current cycle.", "error");
       return;
     }
@@ -1686,13 +1695,14 @@
       return;
     }
     var cycle = privateState.activeCycle;
+    var fullEnd = core.scheduleEndDate(cycle);
     var date = todayInShanghai();
     if (date < cycle.startDate) {
       showMessage("The cycle has not started yet, so there is no bodyweight to record.", "notice");
       return;
     }
-    if (date > cycle.endDate) {
-      date = cycle.endDate;
+    if (date > fullEnd) {
+      date = fullEnd;
     }
     var dateInput = dom.bodyweightForm.elements.date;
     var weightInput = dom.bodyweightForm.elements.bodyweight;
@@ -1711,9 +1721,10 @@
     var date = String(form.get("date") || "");
     var bodyweight = Number(form.get("bodyweight"));
     var cycle = privateState && privateState.activeCycle;
-    var latestAllowedDate = cycle && todayInShanghai() < cycle.endDate
+    var fullEnd = cycle && core.scheduleEndDate(cycle);
+    var latestAllowedDate = cycle && todayInShanghai() < fullEnd
       ? todayInShanghai()
-      : cycle && cycle.endDate;
+      : fullEnd;
     if (!cycle || !date || date < cycle.startDate || date > latestAllowedDate) {
       dom.bodyweightError.textContent = "The date must be inside the current cycle and no later than today.";
       return;
@@ -2263,7 +2274,7 @@
     }
     var target = calendarCell(event);
     var cycle = privateState && privateState.activeCycle;
-    if (!target || !cycle || target.dataset.planDate < cycle.startDate || target.dataset.planDate > cycle.endDate) {
+    if (!target || !cycle || target.dataset.planDate < cycle.startDate || target.dataset.planDate > core.scheduleEndDate(cycle)) {
       return;
     }
     event.preventDefault();

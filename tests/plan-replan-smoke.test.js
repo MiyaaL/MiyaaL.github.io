@@ -117,7 +117,14 @@ test('fixed-deadline replanning is the default, preserves history and later move
     ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-10"],
     "the updated five-day template runs through the holiday week"
   );
-  assert(generated.sessions.every((session) => session.date <= "2026-10-31"));
+  assert(generated.sessions.filter((session) => session.isTest).every((session) => session.date <= "2026-10-31"),
+    "goal tests finish on or before the fixed goal deadline");
+  assert.strictEqual(generated.cycle.scheduleEndDate, "2026-11-07",
+    "one full post-test recovery week is appended after the goal deadline");
+  assert(generated.sessions.every((session) => session.date <= "2026-11-07"));
+  assert(generated.sessions.filter((session) => session.date > "2026-10-31")
+    .every((session) => session.phase.key === "recovery"),
+    "sessions after the goal deadline are post-test recovery");
   const published = (await memory.loadPublic()).record.snapshot;
   assert.strictEqual(published.cycle.endDate, "2026-10-31");
   assert.deepStrictEqual(plain(published.sessions.map((session) => session.date)), plain(generated.sessions.map((session) => session.date)));

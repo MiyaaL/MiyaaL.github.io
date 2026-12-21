@@ -72,7 +72,7 @@ test("the burst lasts between 0.7 and 1.1 seconds", async () => {
 test("reaching the goal on a test day throws the larger burst", async () => {
   const page = await ownerPage("2027-01-25");
   const testCell = Array.from(page.window.document.querySelectorAll(".plan-day[data-session-id]"))
-    .find((cell) => /Bench press · Goal test/.test(cell.textContent) || /Goal test/.test(cell.getAttribute("aria-label") || ""));
+    .find((cell) => /Bench press · Goal test/.test(cell.getAttribute("aria-label") || cell.textContent));
   assert.ok(testCell, "the bench goal test is on the calendar");
   testCell.click();
   await settle();
@@ -90,7 +90,7 @@ test("reaching the goal on a test day throws the larger burst", async () => {
 test("a test day that falls short of the goal gets the normal burst", async () => {
   const page = await ownerPage("2027-01-25");
   Array.from(page.window.document.querySelectorAll(".plan-day[data-session-id]"))
-    .find((cell) => /Goal test/.test(cell.getAttribute("aria-label") || cell.textContent)).click();
+    .find((cell) => /Bench press · Goal test/.test(cell.getAttribute("aria-label") || cell.textContent)).click();
   await settle();
   page.window.document.querySelectorAll("[data-log-set]").forEach((row) => {
     row.querySelector("[data-log-weight]").value = "92.5";

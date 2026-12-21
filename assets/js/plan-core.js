@@ -20,6 +20,9 @@
   // logged performance and the next prescription. Older cycles keep the
   // calendar-only wave so archived plans regenerate exactly as they were run.
   var FEEDBACK_PROGRAM = "feedback-v2";
+  // Full calendar week of low-fatigue recovery appended after the goal-test
+  // deadline so a cycle does not end abruptly on a maximal single.
+  var RECOVERY_DAYS = 7;
   // Loads never assume more than this margin over the measured capacity.
   var READINESS_CAP = 1.03;
   var GOAL_RATE_WARNING = 0.005;
@@ -153,8 +156,9 @@
     "if the warm-ups feel heavy, and stop adding weight after any grind or miss. Use safeties or a reliable spotter.";
   var LEGACY_SCHEDULE_REASON = "Three build weeks then a deload on calendar weeks; the training reference " +
     "rises linearly toward the goal and measured strength is tracked separately.";
-  var FEEDBACK_SCHEDULE_REASON = "Three build weeks then a deload, counted back from each lift's goal test. " +
-    "Loads follow the programmed line; missed or failed sessions change it only when you choose to adjust the plan.";
+  var FEEDBACK_SCHEDULE_REASON = "Three build weeks then a deload, counted back from each lift's goal test " +
+    "through a peak week and taper, followed by a post-test recovery week. Loads follow the programmed line; " +
+    "missed or failed sessions change it only when you choose to adjust the plan.";
 
   function localizeSets(items) {
     (items || []).forEach(function (item) {
@@ -482,6 +486,15 @@
       (!cycle.programRevisionFromDate || !date || date >= cycle.programRevisionFromDate);
   }
 
+  function scheduleEndDate(cycle) {
+    if (!cycle) return null;
+    if (isIsoDate(cycle.scheduleEndDate)) return cycle.scheduleEndDate;
+    if (cycle.programRevision === FEEDBACK_PROGRAM && isIsoDate(cycle.endDate)) {
+      return addDays(cycle.endDate, RECOVERY_DAYS);
+    }
+    return cycle.endDate || null;
+  }
+
   // Move a saved cycle onto the feedback program from a given day. Sessions
   // before that day, and everything already logged, keep their prescriptions.
   function adoptFeedbackProgram(inputState, fromDate) {
@@ -600,7 +613,7 @@
       var session = log.sessionSnapshot;
       var key = session.workout && session.workout.liftKey;
       var phase = session.phase && session.phase.key;
-      if (!result[key] || log.status !== "completed" || phase === "deload" || phase === "return") return;
+      if (!result[key] || log.status !== "completed" || phase === "deload" || phase === "recovery" || phase === "return") return;
       var bodyweight = key === "pullup" ? latestBodyweight(state.activeCycle, session.date) : 0;
       if (bodyweight == null) return;
       var isTest = phase === "test" || phase === "retry";
@@ -628,11 +641,11 @@
         value = median(sets.filter(function (set) { return set.reps === fewestReps; }).map(function (set) {
           return estimateOneRepMax(Number(set.weight) + bodyweight, set.reps, set.rpe) - bodyweight;
         }));
-      } else if (feedback && !VOLUME_TYPES[session.type] && /^load-/.test(String(phase)) && mainSets.length &&
+      } else if (feedback && !VOLUME_TYPES[session.type] && /^(load-|peak$)/.test(String(phase)) && mainSets.length &&
           session.workout.planned1rm != null && mainSets.every(function (set) {
             return set.completed !== false;
           })) {
-        // Finishing a strength day without an RPE confirms the reference it
+        // Finishing a strength or peak day without an RPE confirms the reference it
         // was written from. Volume days say little about a 1RM and are left out.
         value = Number(session.workout.planned1rm);
       } else {
@@ -643,7 +656,7 @@
       // would read as a weaker lifter and drag the readiness cap down week by
       // week. Work finished without a near-limit set confirms at least the
       // reference it was written from.
-      if (feedback && !VOLUME_TYPES[session.type] && /^load-/.test(String(phase)) &&
+      if (feedback && !VOLUME_TYPES[session.type] && /^(load-|peak$)/.test(String(phase)) &&
           session.workout.planned1rm != null && mainSets.length &&
           mainSets.every(function (set) {
             return set.completed !== false && !(set.rpe != null && Number(set.rpe) >= 9);
@@ -703,12 +716,18 @@
       return total + entry.days;
     }, 0);
     var end = addDays(reference, adjustmentDays);
-    // Retain recorded sessions when importing older manually shifted cycles.
+    var isFeedback = cycle.programRevision === FEEDBACK_PROGRAM;
+    var fullEnd = isFeedback ? addDays(end, RECOVERY_DAYS) : end;
+    // Retain recorded sessions when importing older manually shifted cycles,
+    // without letting post-test recovery logs shift the goal deadline itself.
     cycleLogs(state).forEach(function (log) {
-      if (log.status === "completed" && log.sessionSnapshot.date > end) end = log.sessionSnapshot.date;
+      if (log.status !== "completed") return;
+      if (!isFeedback && log.sessionSnapshot.date > end) end = log.sessionSnapshot.date;
+      if (log.sessionSnapshot.date > fullEnd) fullEnd = log.sessionSnapshot.date;
     });
     cycle.endDate = end;
-    var reason = cycle.programRevision === FEEDBACK_PROGRAM ? FEEDBACK_SCHEDULE_REASON : LEGACY_SCHEDULE_REASON;
+    cycle.scheduleEndDate = isFeedback ? fullEnd : end;
+    var reason = isFeedback ? FEEDBACK_SCHEDULE_REASON : LEGACY_SCHEDULE_REASON;
     if (adjustmentDays) {
       reason += " Manually moved " + (adjustmentDays > 0 ? "back" : "forward") + " by " +
         Math.abs(adjustmentDays) + " days.";
@@ -721,7 +740,8 @@
   }
 
   function accessoriesFor(liftKey, type, phase) {
-    if (phase.key === "test" || phase.key === "deload" || phase.key === "opener" || phase.key === "retry") return [];
+    if (phase.key === "test" || phase.key === "deload" || phase.key === "peak" ||
+        phase.key === "opener" || phase.key === "recovery" || phase.key === "retry") return [];
     var templates = ACCESSORIES_BY_LIFT[liftKey] || {};
     var items = deepClone(templates[type] || []);
     items.forEach(function (item) { item.liftKey = liftKey; });
@@ -775,8 +795,10 @@
       return total + entry.days;
     }, 0);
     var sourceEndDate = addDays(cycle.endDate, -adjustmentDays);
+    var sourceScheduleEnd = cycle.programRevision === FEEDBACK_PROGRAM
+      ? addDays(sourceEndDate, RECOVERY_DAYS) : sourceEndDate;
 
-    while (date <= sourceEndDate) {
+    while (date <= sourceScheduleEnd) {
       var weekday = isoWeekday(date);
       cycle.template.filter(function (item) {
         return Number(item.weekday) === weekday;
@@ -829,7 +851,7 @@
     var customWorkdays = Object.keys(holidays.work).filter(function (workday) {
       return holidays.work[workday].source === "override" &&
         workday >= (cycle.replannedSchedule ? cycle.replannedSchedule.fromDate : cycle.startDate) &&
-        workday <= sourceEndDate &&
+        workday <= sourceScheduleEnd &&
         !occupied[workday];
     }).sort();
 
@@ -1053,6 +1075,16 @@
       return [makeWorkSet(label, 3, 5, load(0.625), 6, "2–3 min", 0.625)];
     };
 
+    var recoverySets = function () {
+      if (liftKey === "pullup") {
+        return [makeWorkSet("Recovery sets", 3, 4, 0, 5.5, "2–3 min", null)];
+      }
+      if (VOLUME_TYPES[type]) {
+        return [makeWorkSet("Recovery sets", 3, 6, load(0.575), 5.5, "2 min", 0.575)];
+      }
+      return [makeWorkSet("Recovery sets", 3, 5, load(0.6), 5.5, "2–3 min", 0.6)];
+    };
+
     if (phase.key === "test" || (phase.key === "retry" && feedback && feedback.retry === "attempt")) {
       if (feedback) {
         var attemptLoad = function (percentage) {
@@ -1067,6 +1099,9 @@
         ["Attempt 1", "Attempt 2 · if the opener was solid", "Goal attempt · only with room to spare"],
         [0.9, 0.95, 1]);
     }
+    if (phase.key === "recovery") {
+      return recoverySets();
+    }
     if (phase.key === "retry") {
       return deloadSets("Recovery sets");
     }
@@ -1075,13 +1110,30 @@
     }
     if (phase.key === "opener") {
       // Only the strength day rehearses a heavy single; a volume day inside
-      // the taper would otherwise stack a second one days before the attempt.
+      // the taper stays light so fatigue keeps dropping into test day.
       if (feedback && VOLUME_TYPES[type]) {
-        return deloadSets("Taper sets");
+        if (liftKey === "pullup") return [makeWorkSet("Taper sets", 3, 4, 0, 6, "2–3 min", null)];
+        return [makeWorkSet("Taper sets", 3, 4, load(0.625), 6, "2–3 min", 0.625)];
+      }
+      if (feedback) {
+        return [
+          makeWorkSet("Opener single", 1, 1, load(0.92), 8, "3–5 min", 0.92),
+          makeWorkSet("Confirmation sets", 2, 2, load(0.775), 7, "2–3 min", 0.775)
+        ];
       }
       return [
         makeWorkSet("Opener single", 1, 1, load(0.9), 8, "3–5 min", 0.9),
         makeWorkSet("Confirmation sets", 2, 3, load(0.75), 7, "2–3 min", 0.75)
+      ];
+    }
+    if (phase.key === "peak") {
+      if (VOLUME_TYPES[type]) {
+        var peakVol = type === "push-volume" ? { sets: 3, reps: 6 } : { sets: 2, reps: 6 };
+        return [makeWorkSet("Peak taper volume", peakVol.sets, peakVol.reps, load(0.675), 7, "2–3 min", 0.675)];
+      }
+      return [
+        makeWorkSet("Peak single", 1, 1, load(0.94), 8.5, "4–5 min", 0.94),
+        makeWorkSet("Peak work sets", 3, 2, load(0.875), 8, "3–5 min", 0.875)
       ];
     }
 
@@ -1276,6 +1328,16 @@
             "attempts stop short of it; take the goal only if the last attempt moves fast. "
           : "") +
         "Drop the load if the warm-ups feel heavy and stop after any grind or miss. Use safeties or a reliable spotter.";
+    } else if (phase.key === "peak" && feedback) {
+      workout.guidance = VOLUME_TYPES[session.type]
+        ? "Peak week volume. Reduced sets keep technique sharp while shedding fatigue ahead of test week."
+        : "Peak week. Hit a crisp heavy single near your planned opener and keep the doubles fast; accessories are dropped to clear fatigue before test week.";
+    } else if (phase.key === "opener" && feedback) {
+      workout.guidance = VOLUME_TYPES[session.type]
+        ? "Taper flush. Keep every rep light and snappy to stay loose before test day."
+        : "Taper session. Rehearse your planned opener cleanly and keep the back-off doubles sharp with zero grinding.";
+    } else if (phase.key === "recovery" && feedback) {
+      workout.guidance = "Post-test recovery week. Keep every rep light and well shy of fatigue so joints and the nervous system reset before the next cycle.";
     } else if (phase.key === "retry" && feedback && feedback.retry === "attempt") {
       workout.guidance = "Retry slot. Use these attempts only if the goal test was missed or postponed; " +
         "otherwise do three easy sets of five and end the cycle fresh.";
@@ -1283,7 +1345,7 @@
     if (feedback && feedback.secondaryPull && bodyweight != null &&
         cycle.lifts.pullup.current1rm != null && cycle.lifts.pullup.target1rm != null) {
       var pull = cycle.lifts.pullup;
-      var pullSets = secondaryPullSets(phase, Math.min(
+      var pullSets = secondaryPullSets(feedback.secondaryPull.phase || phase, Math.min(
         programmedOneRepMax(pull, "pullup", cycle, session.date, bodyweight, feedback.secondaryPull.holdWeeks),
         readinessCapOn(pull, "pullup", cycle, session.date, feedback, bodyweight)
       ), bodyweight || 0, preferences);
@@ -1306,12 +1368,12 @@
     });
   }
 
-  // Pick one goal test per lift near the end of the cycle. In order of priority:
-  // no test on the very last training day, a later session of the same lift to
-  // retry a miss in (the test moves earlier, the deadline does not), as few
-  // tests on adjacent days as the template allows, and otherwise as late as
-  // possible.
-  function assignTestSessions(sessions, logs, today) {
+  // Pick one goal test per lift near the goal deadline. In order of priority:
+  // finish on or before the goal deadline (falling into the appended recovery
+  // week only if all deadline sessions were skipped), avoid tests on adjacent
+  // days, prefer at least three full days between tests, and otherwise sit as
+  // close to the goal deadline as spacing allows.
+  function assignTestSessions(sessions, logs, today, goalEndDate) {
     var keys = ["bench", "pullup", "squat"];
     var result = {};
     var open = sessions.filter(function (session) { return session.status !== "skipped"; });
@@ -1319,20 +1381,21 @@
       if (!logs[session.id]) delete session.isTest;
     });
     if (!open.length) return result;
-    var lastDate = open[open.length - 1].date;
-    var windowStart = addDays(lastDate, -13);
-    var byLift = {};
+    var targetEnd = isIsoDate(goalEndDate) ? goalEndDate : open[open.length - 1].date;
+    var windowStart = addDays(targetEnd, -13);
     var choices = keys.map(function (key) {
       var all = open.filter(function (session) { return liftKeyForType(session.type) === key; });
-      byLift[key] = all;
       if (!all.length) return [null];
       var recorded = all.filter(function (session) { return session.isTest && session.status === "completed"; });
       if (recorded.length) return [recorded[recorded.length - 1]];
       var pending = all.filter(function (session) { return session.status !== "completed"; });
       var upcoming = pending.filter(function (session) { return !today || session.date >= today; });
       var pool = upcoming.length ? upcoming : pending;
-      var inWindow = pool.filter(function (session) { return session.date >= windowStart; });
-      return inWindow.length ? inWindow : (pool.length ? [pool[pool.length - 1]] : [null]);
+      var onOrBefore = pool.filter(function (session) { return session.date <= targetEnd; });
+      var inWindow = onOrBefore.filter(function (session) { return session.date >= windowStart; });
+      if (inWindow.length) return inWindow;
+      if (onOrBefore.length) return [onOrBefore[onOrBefore.length - 1]];
+      return pool.length ? pool : [null];
     });
     var best = null;
     var bestCost = null;
@@ -1343,11 +1406,13 @@
           var cost = [0, 0, 0, 0];
           picked.forEach(function (session, index) {
             if (!session) return;
-            if (session.date === lastDate && session.status !== "completed") cost[0] += 1;
-            if (!byLift[keys[index]].some(function (other) { return other.date > session.date; })) cost[1] += 1;
-            cost[3] += daysBetween(session.date, lastDate);
+            if (session.date > targetEnd && session.status !== "completed") cost[0] += 1;
+            cost[3] += Math.abs(daysBetween(session.date, targetEnd));
             picked.slice(index + 1).forEach(function (other) {
-              if (other && Math.abs(daysBetween(session.date, other.date)) <= 1) cost[2] += 1;
+              if (!other) return;
+              var gap = Math.abs(daysBetween(session.date, other.date));
+              if (gap <= 1) cost[1] += 1;
+              else if (gap === 2) cost[2] += 1;
             });
           });
           var better = !bestCost;
@@ -1377,10 +1442,10 @@
     return addDays(date, 1 - isoWeekday(date));
   }
 
-  // Count the wave back from the lift's own test: the test week takes the
-  // deload's place, so the week before it is the heaviest build week and a
-  // deload can never sit directly in front of the taper.
-  function feedbackPhaseFor(session, cycle, test, resumeDates) {
+  // Count the wave back from each lift's taper: the week directly ahead of the
+  // taper is a dedicated peak week, followed backward by build weeks and deloads,
+  // and sessions after the test become post-test recovery.
+  function feedbackPhaseFor(session, cycle, test, resumeDates, liftSessions) {
     var anchor = progressionAnchor(cycle);
     var weekStart = mondayOf(session.date);
     var weekIndex = Math.floor(daysBetween(mondayOf(anchor), weekStart) / 7);
@@ -1388,14 +1453,19 @@
       return { key: key, label: label, weekIndex: weekIndex, blockWeek: blockWeek };
     };
     if (session.isTest) return phase("test", "Goal test", 3);
-    if (test && session.date > test.date) return phase("retry", "Retry or recovery", 3);
+    if (test && session.date > test.date) return phase("recovery", "Post-test recovery", 3);
     var testWeek = mondayOf(test ? test.date : addDays(cycle.endDate, 7));
-    // No heavy work for this lift in its test week or in the six days before
-    // the attempt, whichever reaches further back.
-    if (test && (weekStart === testWeek || daysBetween(session.date, test.date) <= 6)) {
+    var hasInWeekTaper = Boolean(test && (liftSessions || []).some(function (other) {
+      return other.status !== "skipped" && other.date < test.date &&
+        (mondayOf(other.date) === testWeek || daysBetween(other.date, test.date) <= 6);
+    }));
+    // Lifts trained once a week (such as pull-ups) have no session inside the
+    // six days before test day, so their T-7 session serves as the taper opener.
+    var taperWeek = test && !hasInWeekTaper ? addDays(testWeek, -7) : testWeek;
+    if (test && (weekStart >= taperWeek || daysBetween(session.date, test.date) <= 6)) {
       return phase("opener", "Taper", 3);
     }
-    var weeksBack = Math.max(1, Math.round(daysBetween(weekStart, testWeek) / 7));
+    var weeksBack = Math.max(1, Math.round(daysBetween(weekStart, taperWeek) / 7));
     var blockWeek = [2, 1, 0, 3][(weeksBack - 1) % 4];
     if (blockWeek === 3) {
       // Counting back can land a deload on the opening week, before there is
@@ -1418,6 +1488,9 @@
     if (resumed && blockWeek > 0) {
       return phase("load-" + blockWeek, "Build week " + blockWeek + " · back from a layoff", blockWeek - 1);
     }
+    if (test && weeksBack === 1) {
+      return phase("peak", "Peak week", 2);
+    }
     return phase("load-" + (blockWeek + 1), "Build week " + (blockWeek + 1), blockWeek);
   }
 
@@ -1432,7 +1505,7 @@
       var session = log.sessionSnapshot;
       var key = session.workout && session.workout.liftKey;
       if (!events[key] || log.status !== "completed" || session.program !== FEEDBACK_PROGRAM ||
-          VOLUME_TYPES[session.type] || !/^load-/.test(String(session.phase && session.phase.key))) return;
+          VOLUME_TYPES[session.type] || !/^(load-|peak$)/.test(String(session.phase && session.phase.key))) return;
       var sets = log.mainSets || [];
       var top = sets[0];
       var struggled = sets.some(function (set) { return set.completed === false; }) ||
@@ -1564,8 +1637,12 @@
     // my training". Between reviews the plan follows the programmed line, so
     // training on a different day than shown never silently lightens it.
     var reviewedOn = feedbackCycle ? trainingReviewDate(cycle) : null;
+    var sessionsByLift = { bench: [], pullup: [], squat: [] };
+    sessions.forEach(function (session) {
+      sessionsByLift[liftKeyForType(session.type)].push(session);
+    });
     if (feedbackCycle) {
-      tests = assignTestSessions(sessions, state.logs, today);
+      tests = assignTestSessions(sessions, state.logs, today, cycle.endDate);
       holds = holdEvents(state, sessions, reviewedOn);
       secondaryPullHost = secondaryPullTemplateId(cycle.template);
     } else {
@@ -1577,24 +1654,21 @@
     }
     var feedbackContext = function (session) {
       var key = liftKeyForType(session.type);
-      var test = tests[key];
       var context = {
         holdWeeks: holdWeeksSinceAnchor(cycle, key, holds.events[key], session.date),
         reviewedOn: reviewedOn,
         reviewed1rm: reviewedOn && cycle.trainingReview.estimates ? cycle.trainingReview.estimates : null
       };
-      if (test && session.date > test.date) {
-        var testLog = state.logs[test.id];
-        var lift = cycle.lifts[key];
-        var reached = testLog && testLog.status === "completed" &&
-          asNumber(lift.current1rm, -Infinity) >= asNumber(lift.target1rm, Infinity) - 1e-9;
-        context.retry = reached ? "recovery" : "attempt";
-      }
       var pullTest = tests.pullup;
-      if (session.templateId === secondaryPullHost && key !== "pullup" &&
-          /^load-/.test(session.phase.key) &&
-          (!pullTest || daysBetween(session.date, pullTest.date) > 6)) {
-        context.secondaryPull = { holdWeeks: holdWeeksSinceAnchor(cycle, "pullup", holds.events.pullup, session.date) };
+      if (session.templateId === secondaryPullHost && key !== "pullup" && /^load-/.test(session.phase.key)) {
+        var pullPhase = feedbackPhaseFor({ date: session.date, type: "pull" }, cycle, pullTest,
+          holds.resumes.pullup, sessionsByLift.pullup);
+        if (/^load-/.test(pullPhase.key) && (!pullTest || session.date < pullTest.date)) {
+          context.secondaryPull = {
+            phase: pullPhase,
+            holdWeeks: holdWeeksSinceAnchor(cycle, "pullup", holds.events.pullup, session.date)
+          };
+        }
       }
       return context;
     };
@@ -1603,7 +1677,9 @@
       return total + entry.days;
     }, 0);
     var programEndDate = addDays(cycle.endDate, -adjustmentDays);
-    var totalWeeks = Math.max(1, Math.ceil((daysBetween(cycle.startDate, programEndDate) + 1) / 7));
+    var goalWeeks = Math.max(1, Math.ceil((daysBetween(cycle.startDate, programEndDate) + 1) / 7));
+    var fullEnd = scheduleEndDate(cycle);
+    var totalWeeks = Math.max(1, Math.ceil((daysBetween(cycle.startDate, addDays(fullEnd, -adjustmentDays)) + 1) / 7));
     sessions.forEach(function (session) {
       var log = state.logs[session.id];
       if (log && log.sessionSnapshot) {
@@ -1615,7 +1691,7 @@
           session.workout && session.date === session.programDate)) {
         if (feedbackCycle && usesFeedback(cycle, session.date)) {
           var liftKey = liftKeyForType(session.type);
-          session.phase = feedbackPhaseFor(session, cycle, tests[liftKey], holds.resumes[liftKey]);
+          session.phase = feedbackPhaseFor(session, cycle, tests[liftKey], holds.resumes[liftKey], sessionsByLift[liftKey]);
           session.workout = workoutFor(session, state, session.phase, null, feedbackContext(session));
           session.program = FEEDBACK_PROGRAM;
         } else {
@@ -1640,9 +1716,10 @@
 
     // Scheduling warnings can name the owner's own rest days, so only the
     // warnings about the goal and the program are published.
-    var publicWarnings = goalWarnings(state, totalWeeks);
+    var publicWarnings = goalWarnings(state, goalWeeks);
     warnings = publicWarnings.concat(warnings);
-    for (var year = Number(cycle.startDate.slice(0, 4)); year <= Number(cycle.endDate.slice(0, 4)); year += 1) {
+    var lastCalendarYear = Number(fullEnd.slice(0, 4));
+    for (var year = Number(cycle.startDate.slice(0, 4)); year <= lastCalendarYear; year += 1) {
       if (!(holidayCalendars || []).some(function (calendar) { return Number(calendar.year) === year; })) {
         warnings.push("No public-holiday calendar is loaded for " + year +
           "; sessions follow the weekly template. Rest days can be set by hand in the plan settings.");
@@ -1650,7 +1727,7 @@
     }
     (holidayCalendars || []).forEach(function (calendar) {
       if (calendar.partial && Number(calendar.year) >= Number(cycle.startDate.slice(0, 4)) &&
-          Number(calendar.year) <= Number(cycle.endDate.slice(0, 4))) {
+          Number(calendar.year) <= lastCalendarYear) {
         warnings.push("The " + calendar.year + " holiday calendar is incomplete: " +
           (calendar.partialNote || "only confirmed dates are included") + ".");
       }
@@ -1748,7 +1825,7 @@
 
     // Recomputed from the logs on every generate, so a difference here is
     // never a real disagreement between the two devices.
-    var derived = { lifts: true, schedule: true, programRevision: true, programRevisionFromDate: true };
+    var derived = { lifts: true, schedule: true, scheduleEndDate: true, programRevision: true, programRevisionFromDate: true };
     var keyed = { bodyweightEntries: true, sessionOverrides: true };
     var cycleKeys = {};
     [base.activeCycle, remote.activeCycle, local.activeCycle].forEach(function (cycle) {
@@ -1803,7 +1880,8 @@
       weekdays[day] = true;
       return false;
     })) throw sessionMoveError("invalid_replan_template");
-    if (cycleLogs(state).some(function (log) { return log.sessionSnapshot.date > endDate; })) {
+    var replanLimit = cycle.programRevision === FEEDBACK_PROGRAM ? addDays(endDate, RECOVERY_DAYS) : endDate;
+    if (cycleLogs(state).some(function (log) { return log.sessionSnapshot.date > replanLimit; })) {
       throw sessionMoveError("replan_recorded_after_deadline");
     }
 
@@ -1846,7 +1924,7 @@
     var plan = generate(state, settings.holidayCalendars || [], { asOfDate: settings.asOfDate });
     state = plan.state;
     var cycle = state.activeCycle;
-    if (!isIsoDate(date) || date < cycle.startDate || date > cycle.endDate) {
+    if (!isIsoDate(date) || date < cycle.startDate || date > scheduleEndDate(cycle)) {
       throw sessionMoveError("invalid_session_move_date", { date: date });
     }
 
@@ -2108,6 +2186,7 @@
         status: cycle.status,
         startDate: cycle.startDate,
         endDate: cycle.endDate,
+        scheduleEndDate: scheduleEndDate(cycle),
         requestedEndDate: cycle.requestedEndDate,
         volumePrescription: cycle.volumePrescription,
         volumePrescriptionFromDate: cycle.volumePrescriptionFromDate || null,
@@ -2274,7 +2353,7 @@
   function programmedReferenceOn(plan, liftKey, date) {
     var cycle = plan.cycle;
     var reference = programmedReference(plan, liftKey);
-    if (!reference || !date || date < cycle.startDate || date > cycle.endDate) return null;
+    if (!reference || !date || date < cycle.startDate || date > scheduleEndDate(cycle)) return null;
     var before = null;
     var after = null;
     reference.points.forEach(function (point) {
@@ -2380,6 +2459,8 @@
     LIFT_LABELS: deepClone(LIFT_LABELS),
     MODERATE_VOLUME_PRESCRIPTION: MODERATE_VOLUME_PRESCRIPTION,
     FEEDBACK_PROGRAM: FEEDBACK_PROGRAM,
+    RECOVERY_DAYS: RECOVERY_DAYS,
+    scheduleEndDate: scheduleEndDate,
     adoptFeedbackProgram: adoptFeedbackProgram,
     mergeStates: mergeStates,
     reanchorLift: reanchorLift,
