@@ -30,9 +30,11 @@ function logThrough(state, lastDate, overrides) {
 test("new cycles run the feedback program and name themselves after the template", () => {
   const state = sampleState(core);
   assert.strictEqual(state.activeCycle.programRevision, core.FEEDBACK_PROGRAM);
-  assert.strictEqual(state.activeCycle.title, "Push / Pull / Squat · 5 sessions per week");
-  const four = core.DEFAULT_TEMPLATE.slice(0, 4);
-  assert.strictEqual(core.templateTitle(four), "Push / Pull / Squat · 4 sessions per week");
+  assert.strictEqual(state.activeCycle.title, "Push / Pull / Squat · 4 sessions per week");
+  assert.strictEqual(state.activeCycle.template.some((item) => item.type === "squat-volume"), false,
+    "default template drops the second squat session");
+  const five = core.DEFAULT_TEMPLATE.concat([{ id: "squat-volume", weekday: 6, type: "squat-volume", label: "Squat · Volume" }]);
+  assert.strictEqual(core.templateTitle(five), "Push / Pull / Squat · 5 sessions per week");
   assert.ok(generate(state, "2026-11-02").sessions.every((session) => session.program === core.FEEDBACK_PROGRAM));
 });
 
@@ -240,7 +242,7 @@ test("goal tests are spaced 72h apart by the goal deadline and followed by a pos
   const plan = generate(sampleState(core), "2026-11-02");
   const tests = plan.sessions.filter((session) => session.isTest);
   assert.deepStrictEqual(tests.map((session) => [session.workout.liftKey, session.date]),
-    [["squat", "2027-01-23"], ["pullup", "2027-01-26"], ["bench", "2027-01-29"]]);
+    [["squat", "2027-01-20"], ["pullup", "2027-01-26"], ["bench", "2027-01-29"]]);
   assert.strictEqual(plan.cycle.endDate, "2027-01-29", "the goal deadline itself does not move");
   assert.strictEqual(plan.cycle.scheduleEndDate, "2027-02-05", "one full week of post-test recovery extends past the deadline");
   const last = plan.sessions[plan.sessions.length - 1];
@@ -279,7 +281,7 @@ test("each lift peaks, tapers with an opener rehearsal, and never puts a deload 
     assert.strictEqual(phases[phases.length - 3], "load-2", key + ": build week 2 leads into peak week");
     assert.ok(!phases.join(",").includes("deload,opener") && !phases.join(",").includes("deload,peak"),
       key + ": no deload directly before peak or taper");
-    assert.strictEqual(phases[0], "load-1", key + ": the cycle never opens with a deload");
+    assert.match(phases[0], /^load-/, key + ": the cycle never opens with a deload");
   });
 
   // Bench peak -> taper -> test progression eliminates the 82.5 -> 100 gap.
@@ -299,7 +301,9 @@ test("each lift peaks, tapers with an opener rehearsal, and never puts a deload 
     [[1, 1, 92.5], [2, 2, 77.5]]);
   assert.strictEqual(benchOpener.workout.accessories.length, 0);
 
-  // Pull-up (1x/week) gets T-14 peak and T-7 opener.
+  // 1x/week lifts (squat and pull-up) each get T-14 peak and T-7 opener.
+  assert.strictEqual(on(plan, "2027-01-06").phase.key, "peak");
+  assert.strictEqual(on(plan, "2027-01-13").phase.key, "opener");
   assert.strictEqual(on(plan, "2027-01-12").phase.key, "peak");
   assert.strictEqual(on(plan, "2027-01-19").phase.key, "opener");
 });
@@ -332,7 +336,7 @@ test("skipping a test moves it to the next open session instead of dropping it",
   // Skipping bench on test day (after squat & pull-up tests are done) slides it to the first open slot next week.
   let onTestDay = sampleState(core);
   const planOnDay = generate(onTestDay, "2026-11-02");
-  onTestDay = logAsPrescribed(core, planOnDay.state, on(planOnDay, "2027-01-23"));
+  onTestDay = logAsPrescribed(core, planOnDay.state, on(planOnDay, "2027-01-20"));
   onTestDay = logAsPrescribed(core, onTestDay, on(planOnDay, "2027-01-26"));
   const benchTest = on(planOnDay, "2027-01-29");
   assert.strictEqual(benchTest.isTest, true);
@@ -438,7 +442,7 @@ test("stored Chinese copy is shown in English", () => {
   stored.activeCycle.template.forEach((item) => { item.label = { pull: "拉" }[item.type] || "推 · 强度"; });
   stored.activeCycle.lifts.bench.label = "杠铃卧推";
   const state = core.normalizeState(stored);
-  assert.strictEqual(state.activeCycle.title, "Push / Pull / Squat · 5 sessions per week");
+  assert.strictEqual(state.activeCycle.title, "Push / Pull / Squat · 4 sessions per week");
   assert.strictEqual(state.activeCycle.lifts.bench.label, "Bench press");
   assert.strictEqual(stored.activeCycle.lifts.bench.label, "杠铃卧推", "the input is not mutated");
   assert.doesNotMatch(JSON.stringify(core.createPublicSnapshot(state, generate(state, "2026-11-02"))), /[㐀-鿿]/);
@@ -475,4 +479,27 @@ test("the page shows the appended recovery week in cycle meta and renders Peak, 
   await settle();
   assert.match(page.$("[data-plan-detail-body]").textContent, /Post-test recovery week\./);
   page.close();
+});
+
+test("rescheduling an active 5-day cycle down to 4 days drops future squat-volume sessions and updates the title", () => {
+  const state = sampleState(core);
+  state.activeCycle.template = core.DEFAULT_TEMPLATE.concat([
+    { id: "squat-volume", weekday: 6, type: "squat-volume", label: "Squat · Volume" }
+  ]);
+  state.activeCycle.title = core.templateTitle(state.activeCycle.template);
+  assert.strictEqual(state.activeCycle.title, "Push / Pull / Squat · 5 sessions per week");
+
+  const replanned = core.replanRemaining(state, CALENDARS, {
+    fromDate: "2026-12-22",
+    endDate: "2027-01-29",
+    asOfDate: "2026-12-22",
+    template: core.DEFAULT_TEMPLATE
+  });
+  assert.strictEqual(replanned.activeCycle.title, "Push / Pull / Squat · 4 sessions per week");
+  const plan = generate(replanned, "2026-12-22");
+  assert.strictEqual(plan.sessions.filter((session) => session.date >= "2026-12-22" &&
+    session.type === "squat-volume").length, 0, "no squat-volume sessions remain after replan date");
+  const squat = on(plan, "2026-12-23");
+  const rdl = squat.workout.accessories.find((item) => item.name === "Romanian deadlift");
+  assert.strictEqual(rdl.sets, 3, "once-weekly squat carries three posterior-chain RDL sets");
 });

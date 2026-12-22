@@ -30,8 +30,7 @@
     { id: "push-strength", weekday: 1, type: "push-strength", label: "Push · Strength" },
     { id: "pull", weekday: 2, type: "pull", label: "Pull" },
     { id: "squat", weekday: 3, type: "squat", label: "Squat · Strength" },
-    { id: "push-volume", weekday: 5, type: "push-volume", label: "Push · Volume" },
-    { id: "squat-volume", weekday: 6, type: "squat-volume", label: "Squat · Volume" }
+    { id: "push-volume", weekday: 5, type: "push-volume", label: "Push · Volume" }
   ];
   var TYPE_LABELS = {
     "push-strength": "Push · Bench strength",
@@ -82,7 +81,7 @@
     },
     squat: {
       squat: [
-        exercise("Romanian deadlift", 2, "6–8", 7.5, "2–3 min"),
+        exercise("Romanian deadlift", 3, "6–8", 7.5, "2–3 min"),
         exercise("Bulgarian split squat", 2, "8–10 / side", 8, "2 min"),
         exercise("Core work", 2, "8–12", 7.5, "60 s")
       ],
@@ -1896,11 +1895,15 @@
         return session.date < fromDate && !state.logs[session.id];
       }).map(deepClone)
     };
+    var previousTitle = templateTitle(cycle.template);
     cycle.requestedEndDate = endDate;
     cycle.endDate = endDate;
     cycle.scheduleAdjustments = [];
     cycle.sessionOverrides = {};
     cycle.schedule = null;
+    if (!cycle.title || cycle.title === previousTitle) {
+      cycle.title = templateTitle(template);
+    }
     cycle.template = template;
     cycle.holidayOverrides = deepClone(settings.holidayOverrides || cycle.holidayOverrides);
     if (settings.trainOnHolidays) {

@@ -2020,7 +2020,9 @@
     cycle.id = settingsNewCycle ? "cycle-" + startDate + "-" + Date.now().toString(36) : cycle.id;
     var wasDraft = cycle.status === "draft";
     cycle.status = "active";
-    if (settingsNewCycle || wasDraft || cycle.title === core.templateTitle(cycle.template)) {
+    var previousTemplate = privateState && privateState.activeCycle ? privateState.activeCycle.template : cycle.template;
+    if (settingsNewCycle || wasDraft || cycle.title === core.templateTitle(cycle.template) ||
+        cycle.title === core.templateTitle(previousTemplate)) {
       cycle.title = core.templateTitle(template);
     }
     cycle.template = template;
