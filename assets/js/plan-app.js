@@ -365,9 +365,6 @@
         : core.createDefaultState(todayInShanghai());
       privateState.version = record ? Number(record.version || 0) : 0;
       privateState.updatedAt = record ? record.updatedAt : null;
-      // Saved cycles move onto the feedback program from today. The change is
-      // only kept in memory here and is stored with the owner's next save.
-      privateState = core.adoptFeedbackProgram(privateState, todayInShanghai());
       isOwner = true;
       isOffline = false;
       lastSyncError = null;
@@ -492,18 +489,12 @@
       return core.generate(previewState, holidayCalendars);
     }
     if (publicSnapshot) {
-      // Snapshots published before the page moved to English still carry the
-      // old copy, and their statuses were fixed at the owner's last save.
       var today = todayInShanghai();
       var cycle = deepClone(publicSnapshot.cycle);
-      core.localizeCycle(cycle);
       return {
         cycle: cycle,
-        sessions: core.filterLegacyOfficialMakeups(
-          publicSnapshot.sessions || [],
-          holidayCalendars
-        ).map(function (source) {
-          var session = core.localizeSession(deepClone(source));
+        sessions: (publicSnapshot.sessions || []).map(function (source) {
+          var session = deepClone(source);
           if (session.status === "planned" && session.date < today) session.status = "missed";
           return session;
         }),
@@ -931,7 +922,7 @@
     if (session.status === "completed") return { key: "completed", label: "Done" };
     if (session.status === "missed") return { key: "missed", label: "Missed" };
     if (session.status === "skipped") return { key: "skipped", label: "Skipped" };
-    if (phase === "test" || phase === "retry") return { key: "test", label: phase === "retry" ? "Retry" : "Test" };
+    if (phase === "test") return { key: "test", label: "Test" };
     if (phase === "peak") return { key: "peak", label: "Peak" };
     if (phase === "deload" || phase === "opener" || phase === "recovery") {
       return { key: "deload", label: phase === "opener" ? "Taper" : (phase === "recovery" ? "Recovery" : "Deload") };
@@ -1050,7 +1041,7 @@
     for (var calendarIndex = 0; calendarIndex < holidayCalendars.length; calendarIndex += 1) {
       var periods = holidayCalendars[calendarIndex].periods || [];
       for (var periodIndex = 0; periodIndex < periods.length; periodIndex += 1) {
-        var name = core.localize(periods[periodIndex].name);
+        var name = periods[periodIndex].name;
         if ((periods[periodIndex].daysOff || []).indexOf(date) >= 0) {
           return { type: "off", name: name };
         }
@@ -1149,7 +1140,7 @@
       escapeHtml(workout.mainExercise || session.label) + "</h3>" +
       (workout.needsSetup ? "<p>The current and goal 1RM have not been entered yet.</p>" : "") +
       setListHtml(workout.workSets, workout.liftKey) +
-      (workout.guidance && /^(peak|opener|test|recovery|retry)$/.test(session.phase.key)
+      (workout.guidance && /^(peak|opener|test|recovery)$/.test(session.phase.key)
         ? "<p>" + escapeHtml(workout.guidance) + "</p>" : "") + "</section>";
     if (workout.secondary && workout.secondary.workSets.length) {
       html += '<section class="plan-session-section"><h3>Second lift · ' +
@@ -1208,7 +1199,7 @@
     });
     var accessoryRows = (session.workout.accessories || []).map(function (accessory) {
       var saved = (log.accessories || []).find(function (entry) {
-        return entry.name === accessory.name || core.localize(entry.name) === accessory.name;
+        return entry.name === accessory.name;
       }) || {};
       return '<div class="plan-accessory-log" role="group" aria-label="' + escapeHtml(accessory.name) +
         '" data-accessory-log data-accessory-name="' +
@@ -1230,7 +1221,7 @@
     var scheduleHint = session.status !== "completed"
       ? '<p class="plan-cycle-meta">An earlier date pulls the rest of the plan forward and a later one pushes it back; skipped sessions in that range return to planned.</p>'
       : "";
-    var isAttempt = session.phase.key === "test" || session.phase.key === "retry";
+    var isAttempt = session.phase.key === "test";
     return '<section class="plan-session-section"><h3>Training log</h3>' +
       "<div>" + rows.join("") + "</div><p>" + (isAttempt
         ? "Enter 0 reps for a missed attempt. The heaviest single you complete becomes the measured 1RM."
@@ -1571,7 +1562,7 @@
     var previousAccessories = (privateState.logs[session.id] || {}).accessories || [];
     var accessories = Array.from(dom.detailBody.querySelectorAll("[data-accessory-log]")).map(function (row) {
       var previous = previousAccessories.find(function (entry) {
-        return entry.name === row.dataset.accessoryName || core.localize(entry.name) === row.dataset.accessoryName;
+        return entry.name === row.dataset.accessoryName;
       });
       // Editing the simplified form preserves fields from older records.
       return Object.assign({}, previous, {
@@ -1742,7 +1733,7 @@
     }
     savePending = true;
     try {
-      var nextState = core.adoptFeedbackProgram(deepClone(candidateState), todayInShanghai());
+      var nextState = core.normalizeState(deepClone(candidateState));
       await ensureHolidayYears(nextState.activeCycle);
       var generated = core.generate(nextState, holidayCalendars, { asOfDate: todayInShanghai() });
       nextState = generated.state;
@@ -2333,8 +2324,7 @@
   // owner may have trained on another day. This action applies them on demand.
   function reviewAvailable() {
     var cycle = privateState && privateState.activeCycle;
-    return Boolean(isOwner && !isOffline && cycle && cycle.status === "active" &&
-      cycle.programRevision === core.FEEDBACK_PROGRAM && viewingChartArchive === -1);
+    return Boolean(isOwner && !isOffline && cycle && cycle.status === "active" && viewingChartArchive === -1);
   }
 
   var describeSets = core.describeWorkSets;

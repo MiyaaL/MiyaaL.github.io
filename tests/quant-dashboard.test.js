@@ -4,24 +4,12 @@
 // a fake Supabase client: no Jekyll build, no network.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const { JSDOM } = require("jsdom");
-
-const ROOT = path.resolve(__dirname, "..");
-const read = (relative) => fs.readFileSync(path.join(ROOT, relative), "utf8");
 const core = require("../assets/js/quant-core.js");
+const { readSource } = require("./helpers/dom.js");
+const { OWNER, createQuantClient: fakeClient, loadQuantPage: loadPage } = require("./helpers/quant-dom.js");
 
-function pageHtml() {
-  const source = read("quant/index.html").replace(/^---\n[\s\S]*?\n---\n/, "");
-  const html = source.replace(/\{\{\s*([^}]*?)\s*\}\}/g, (match, expression) => {
-    if (expression.includes("supabase_url")) return "https://example.supabase.co";
-    if (expression.includes("supabase_publishable_key")) return "test-key";
-    throw new Error("Unhandled Liquid expression in quant/index.html: " + match);
-  });
-  if (/\{%|\{\{/.test(html)) throw new Error("quant/index.html contains Liquid this helper does not render");
-  return '<!doctype html><html lang="en"><head><title>Quant</title></head><body><main>' + html + "</main></body></html>";
-}
+const read = readSource;
 
 function sampleSnapshot(overrides) {
   const dates = [];
@@ -57,48 +45,6 @@ function sampleSnapshot(overrides) {
     }
   }, overrides || {});
 }
-
-// A fake supabase-js client: `session` decides who is signed in, `rpc` what the
-// database answers. Every call is recorded.
-function fakeClient(options) {
-  const settings = options || {};
-  const calls = [];
-  let session = settings.session === undefined ? null : settings.session;
-  const listeners = [];
-  return {
-    calls,
-    auth: {
-      async getSession() { calls.push("getSession"); return { data: { session }, error: null }; },
-      async signInWithOAuth(args) { calls.push(["signInWithOAuth", args]); return { data: {}, error: null }; },
-      async signOut() { calls.push("signOut"); session = null; return { error: null }; },
-      onAuthStateChange(callback) { listeners.push(callback); return { data: { subscription: { unsubscribe() {} } } }; }
-    },
-    async rpc(name, args) {
-      calls.push(["rpc", name, args]);
-      if (settings.rpcError) return { data: null, error: { message: settings.rpcError } };
-      const kind = (args && args.p_kind) || "paper";
-      if (kind === "data") return { data: settings.dataRows || [], error: null };
-      return { data: settings.rows || [], error: null };
-    }
-  };
-}
-
-async function loadPage(client, url) {
-  const dom = new JSDOM(pageHtml(), {
-    url: url || "https://miyaal.github.io/quant/",
-    runScripts: "outside-only",
-    pretendToBeVisual: true
-  });
-  const { window } = dom;
-  window.QuantDashboardClient = client;
-  window.eval(read("assets/js/quant-core.js"));
-  window.eval(read("assets/js/quant-app.js"));
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  const $ = (selector) => window.document.querySelector(selector);
-  return { window, $, $$: (selector) => Array.from(window.document.querySelectorAll(selector)) };
-}
-
-const OWNER = { user: { id: "owner" } };
 
 test("a signed-out visitor sees the lock and nothing is fetched", async () => {
   const client = fakeClient();

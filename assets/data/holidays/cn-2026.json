@@ -10,13 +10,13 @@
   "periods": [
     {
       "id": "new-year",
-      "name": "元旦",
+      "name": "New Year's Day",
       "daysOff": ["2026-01-01", "2026-01-02", "2026-01-03"],
       "workdays": ["2026-01-04"]
     },
     {
       "id": "spring-festival",
-      "name": "春节",
+      "name": "Spring Festival",
       "daysOff": [
         "2026-02-15",
         "2026-02-16",
@@ -32,31 +32,31 @@
     },
     {
       "id": "qingming",
-      "name": "清明节",
+      "name": "Qingming Festival",
       "daysOff": ["2026-04-04", "2026-04-05", "2026-04-06"],
       "workdays": []
     },
     {
       "id": "labour-day",
-      "name": "劳动节",
+      "name": "Labour Day",
       "daysOff": ["2026-05-01", "2026-05-02", "2026-05-03", "2026-05-04", "2026-05-05"],
       "workdays": ["2026-05-09"]
     },
     {
       "id": "dragon-boat",
-      "name": "端午节",
+      "name": "Dragon Boat Festival",
       "daysOff": ["2026-06-19", "2026-06-20", "2026-06-21"],
       "workdays": []
     },
     {
       "id": "mid-autumn",
-      "name": "中秋节",
+      "name": "Mid-Autumn Festival",
       "daysOff": ["2026-09-25", "2026-09-26", "2026-09-27"],
       "workdays": []
     },
     {
       "id": "national-day",
-      "name": "国庆节",
+      "name": "National Day",
       "daysOff": [
         "2026-10-01",
         "2026-10-02",

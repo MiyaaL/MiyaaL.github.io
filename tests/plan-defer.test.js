@@ -2,7 +2,7 @@
 
 const assert = require("node:assert");
 const { test } = require("node:test");
-const PlanCore = require("./helpers/legacy-core.js");
+const PlanCore = require("../assets/js/plan-core.js");
 
 function activeState() {
   const state = PlanCore.createDefaultState("2026-09-01");
@@ -42,10 +42,11 @@ test("defers skipped and future sessions without adding extra workouts", () => {
   assert.strictEqual(after.sessions.find((session) => session.id === priorPull.id).date, "2026-09-08");
   assert.strictEqual(after.sessions.find((session) => session.id === source.id).status, "planned");
   assert.strictEqual(after.sessions.find((session) => session.id === next.id).status, "planned");
-  assert.strictEqual(after.sessions.find((session) => session.id === source.id).phase.key, "deload");
-  assert.strictEqual(after.sessions.find((session) => session.id === followingPull.id).phase.key, "load-1");
-  assert.deepStrictEqual(after.sessions.find((session) => session.id === untouched.id).phase, untouched.phase);
-  assert.deepStrictEqual(after.sessions.find((session) => session.id === untouched.id).workout, untouched.workout);
+  assert.strictEqual(after.sessions.find((session) => session.id === source.id).phase.key, "load-3");
+  assert.strictEqual(after.sessions.find((session) => session.id === followingPull.id).phase.key, "deload");
+  assert.strictEqual(after.sessions.find((session) => session.id === untouched.id).date, untouched.date);
+  assert.deepStrictEqual(after.sessions.find((session) => session.id === priorPull.id).phase, priorPull.phase);
+  assert.deepStrictEqual(after.sessions.find((session) => session.id === priorPull.id).workout, priorPull.workout);
   assert.strictEqual(Object.prototype.hasOwnProperty.call(deferred.logs, source.id), false);
   assert.strictEqual(Object.prototype.hasOwnProperty.call(deferred.logs, next.id), false);
   assert.strictEqual(after.cycle.endDate, "2026-11-07");

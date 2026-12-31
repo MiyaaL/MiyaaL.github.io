@@ -4,24 +4,8 @@
 // with a fake Supabase client: no Jekyll build, no network.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const { JSDOM } = require("jsdom");
-
-const ROOT = path.resolve(__dirname, "..");
-const read = (relative) => fs.readFileSync(path.join(ROOT, relative), "utf8");
 const core = require("../assets/js/quant-core.js");
-const OWNER = { user: { id: "owner" } };
-
-function pageHtml() {
-  const source = read("quant/index.html").replace(/^---\n[\s\S]*?\n---\n/, "");
-  const html = source.replace(/\{\{\s*([^}]*?)\s*\}\}/g, (match, expression) => {
-    if (expression.includes("supabase_url")) return "https://example.supabase.co";
-    if (expression.includes("supabase_publishable_key")) return "test-key";
-    throw new Error("Unhandled Liquid expression: " + match);
-  });
-  return '<!doctype html><html lang="en"><head><title>Quant</title></head><body><main>' + html + "</main></body></html>";
-}
+const { OWNER, createQuantClient, loadQuantPage, settle } = require("./helpers/quant-dom.js");
 
 function sampleHealth(overrides) {
   return Object.assign({
@@ -58,24 +42,20 @@ const PAPER = {
 };
 
 function fakeClient(dataRows) {
-  const calls = [];
-  return {
-    calls,
-    auth: {
-      async getSession() { return { data: { session: OWNER }, error: null }; },
-      async signInWithOAuth() { return { data: {}, error: null }; },
-      async signOut() { return { error: null }; },
-      onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; }
-    },
-    async rpc(name, args) {
-      calls.push(args && args.p_kind);
-      if (args && args.p_kind === "data") return { data: dataRows, error: null };
-      return { data: [{ uploaded_at: "2026-10-30T08:32:00Z", payload: PAPER }], error: null };
-    }
+  const client = createQuantClient({
+    session: OWNER,
+    rows: [{ uploaded_at: "2026-10-30T08:32:00Z", payload: PAPER }],
+    dataRows
+  });
+  const rpcCalls = [];
+  const origRpc = client.rpc.bind(client);
+  client.rpc = async (name, args) => {
+    rpcCalls.push(args && args.p_kind);
+    return origRpc(name, args);
   };
+  client.calls = rpcCalls;
+  return client;
 }
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
 // The fixtures are dated 2026-11-27. The page compares a report's age with the
 // clock, so the clock is pinned to that evening; left on the real date, the
@@ -83,20 +63,10 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 // failing a few days after the fixture date.
 const FIXTURE_NOW = Date.parse("2026-11-27T12:00:00Z");
 
-async function loadPage(client, url, now) {
-  const dom = new JSDOM(pageHtml(), { url: url || "https://miyaal.github.io/quant/", runScripts: "outside-only", pretendToBeVisual: true });
-  const { window } = dom;
-  window.Date.now = () => (now == null ? FIXTURE_NOW : now);
-  window.QuantDashboardClient = client;
-  window.eval(read("assets/js/quant-core.js"));
-  window.eval(read("assets/js/quant-app.js"));
-  await settle();
-  return {
-    window,
-    $: (selector) => window.document.querySelector(selector),
-    $$: (selector) => Array.from(window.document.querySelectorAll(selector))
-  };
-}
+const loadPage = (client, url, now) => loadQuantPage(client, {
+  url,
+  now: now == null ? FIXTURE_NOW : now
+});
 
 const DATA_ROW = [{ uploaded_at: "2026-11-27T08:41:00Z", payload: sampleHealth() }];
 

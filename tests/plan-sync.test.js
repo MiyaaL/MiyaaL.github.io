@@ -199,16 +199,3 @@ test("a second click while a save is in flight does not start another save", asy
   assert.strictEqual(store.saves, 1);
   page.close();
 });
-
-test("the owner's first load adopts the feedback program without saving", async () => {
-  const legacy = sampleState(core, { program: "legacy" });
-  legacy.version = 4;
-  const { page, store } = await ownerPage(legacy);
-  assert.strictEqual(store.saves, 0, "loading never writes");
-  assert.match(page.text("[data-plan-warnings]"), /only when you choose to adjust the plan/);
-  await logFirstPlanned(page);
-  const stored = await store.loadPrivate();
-  assert.strictEqual(stored.state.activeCycle.programRevision, core.FEEDBACK_PROGRAM);
-  assert.strictEqual(stored.state.activeCycle.programRevisionFromDate, TODAY);
-  page.close();
-});

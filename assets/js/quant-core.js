@@ -500,7 +500,6 @@
   }
 
   return {
-    MONTHS: MONTHS,
     KPIS: KPIS,
     DETAILS: DETAILS,
     formatPercent: formatPercent,
@@ -509,7 +508,6 @@
     normalizeSnapshot: normalizeSnapshot,
     metricHidden: metricHidden,
     niceTicks: niceTicks,
-    dateTicks: dateTicks,
     chartModel: chartModel,
     chartSvg: chartSvg,
     endLabels: endLabels,
@@ -519,7 +517,6 @@
     symbolLevel: symbolLevel,
     staleAt: staleAt,
     formatBytes: formatBytes,
-    coverageModel: coverageModel,
-    escapeXml: escapeXml
+    coverageModel: coverageModel
   };
 }));

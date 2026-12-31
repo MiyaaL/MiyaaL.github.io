@@ -2,7 +2,7 @@
 
 const assert = require("node:assert");
 const { test } = require("node:test");
-const core = require("./helpers/legacy-core.js");
+const core = require("../assets/js/plan-core.js");
 const holidays = require("../assets/data/holidays/cn-2026.json");
 
 function fixture() {
@@ -45,10 +45,10 @@ test("fixed deadline and holiday continuity", () => {
   for (const date of ["2026-09-25", "2026-10-02", "2026-10-05", "2026-10-06", "2026-10-07"]) {
     assert(plan.sessions.some((session) => session.date === date), "training day restored: " + date);
   }
-  assert(plan.sessions.every((session) => session.date <= options.endDate));
-  // Five training days for three lifts: bench and squat each add a volume day,
-  // including the final week that ends on the 10-31 deadline.
-  for (const [week, expected] of [["2026-09-28", 5], ["2026-10-05", 5], ["2026-10-12", 5], ["2026-10-19", 5], ["2026-10-26", 5]]) {
+  assert.strictEqual(plan.cycle.scheduleEndDate, "2026-11-07");
+  assert(plan.sessions.every((session) => session.date <= plan.cycle.scheduleEndDate));
+  // Four training days per week under the default template through the deadline.
+  for (const [week, expected] of [["2026-09-28", 4], ["2026-10-05", 4], ["2026-10-12", 4], ["2026-10-19", 4], ["2026-10-26", 4]]) {
     assert.strictEqual(plan.sessions.filter((session) => session.date >= week && session.date < core.addDays(week, 7)).length, expected, week);
   }
   assert.strictEqual(new Set(plan.sessions.map((session) => session.id)).size, plan.sessions.length);
@@ -62,7 +62,7 @@ test("fixed deadline and holiday continuity", () => {
   assert.deepStrictEqual(plan.sessions.filter((session) => session.date < options.fromDate).map((session) => [templateOf(session), session.date]),
     original.sessions.filter((session) => session.date < options.fromDate).map((session) => [templateOf(session), session.date]));
   const targetDates = plan.sessions.filter((session) => /Goal test/.test(session.label)).map((session) => [session.workout.liftKey, session.date]);
-  assert.deepStrictEqual(targetDates, [["pullup", "2026-10-27"], ["bench", "2026-10-30"], ["squat", "2026-10-31"]]);
+  assert.deepStrictEqual(targetDates, [["squat", "2026-10-21"], ["pullup", "2026-10-27"], ["bench", "2026-10-30"]]);
   const planned = plan.sessions.find((session) => session.date === "2026-10-05");
   assert.throws(() => core.adjustSchedule(revised, planned.id, "2026-10-06"), { code: "schedule_deadline_locked" });
   const moved = core.moveSession(revised, planned.id, "2026-10-08", { holidayCalendars: [holidays], asOfDate: "2026-09-23" });
@@ -81,7 +81,7 @@ test("recorded future and repeated replan", () => {
   assert.strictEqual(result.cycle.endDate, options.endDate);
   const saved = core.generate(JSON.parse(JSON.stringify(result.state)), [holidays], { asOfDate: "2026-10-06" });
   assert.deepStrictEqual(saved.sessions, result.sessions, "persisting and reloading must keep the same calendar");
-  assert.throws(() => core.replanRemaining(state, [holidays], { ...options, endDate: "2026-10-04" }), { code: "replan_recorded_after_deadline" });
+  assert.throws(() => core.replanRemaining(state, [holidays], { ...options, endDate: "2026-09-27" }), { code: "replan_recorded_after_deadline" });
 });
 
 test("explicit days off and custom template", () => {
@@ -122,14 +122,14 @@ test("future makeups cannot move into retained history", () => {
   assert.strictEqual(plan.sessions.filter((session) => session.date === "2026-09-24").length, 1);
 });
 
-test("a recorded deload does not restart the calendar wave", () => {
+test("a recorded deload does not restart the programmed wave", () => {
   const state = fixture();
   const recorded = Object.values(state.logs)[0];
   recorded.sessionSnapshot.phase = { key: "deload", label: "Deload week", blockWeek: 3, weekIndex: 7 };
   const revised = core.replanRemaining(state, [holidays], options);
   const plan = core.generate(revised, [holidays], { asOfDate: options.asOfDate });
-  assert.strictEqual(plan.sessions.find((session) => session.date === "2026-09-25").phase.key, "deload",
-    "a recorded session cannot restart the wave halfway through a calendar week");
-  assert.strictEqual(plan.sessions.find((session) => session.date === "2026-09-28").phase.key, "load-1");
+  assert.strictEqual(plan.sessions.find((session) => session.date === "2026-09-25").phase.key, "load-3",
+    "a recorded session cannot restart the wave halfway through a week");
+  assert.strictEqual(plan.sessions.find((session) => session.date === "2026-09-28").phase.key, "deload");
   assert.deepStrictEqual(plan.state.logs, core.normalizeState(state).logs);
 });

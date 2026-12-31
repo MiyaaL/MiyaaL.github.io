@@ -12,7 +12,7 @@
   "periods": [
     {
       "id": "new-year",
-      "name": "元旦",
+      "name": "New Year's Day",
       "daysOff": ["2027-01-01"],
       "workdays": []
     }

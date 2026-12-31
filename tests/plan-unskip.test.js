@@ -2,7 +2,7 @@
 
 const assert = require("node:assert");
 const { test } = require("node:test");
-const PlanCore = require("./helpers/legacy-core.js");
+const PlanCore = require("../assets/js/plan-core.js");
 
 function activeState() {
   const state = PlanCore.createDefaultState("2026-09-01");

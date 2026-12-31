@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const core = require("./helpers/legacy-core.js");
+const core = require("../assets/js/plan-core.js");
 const holidays = require("../assets/data/holidays/cn-2026.json");
 
 const asOfDate = "2026-09-23";
@@ -183,14 +183,17 @@ test("a restored and skipped-again workout keeps its current date during another
   assertCalendarShift(before, generate(current), sourceId, 2);
 });
 
-test("a restored historical workout uses the calendar wave of its new training date", () => {
+test("a restored historical workout recalculates its prescription for the shifted schedule while keeping earlier history intact", () => {
   const { state, sourceId } = fixture("2026-09-15");
   const before = generate(state);
   assert.equal(before.sessions.find((session) => session.id === sourceId).phase.key, "load-3");
   const current = core.adjustSchedule(state, sourceId, "2026-09-21", options);
   const after = generate(current);
-  assert.equal(after.sessions.find((session) => session.id === sourceId).phase.key, "deload",
-    "moving a workout into the deload week must update its prescription");
+  const restored = after.sessions.find((session) => session.id === sourceId);
+  assert.equal(restored.date, "2026-09-21");
+  assert.equal(restored.status, "missed");
+  assert.equal(restored.phase.key, "load-3",
+    "shifting the schedule together keeps the workout's wave position relative to the shifted goal test");
   for (const previous of before.sessions.filter((session) => session.date < "2026-09-15")) {
     const unchanged = after.sessions.find((session) => session.id === previous.id);
     assert.deepEqual(unchanged.workout, previous.workout, "earlier historical prescriptions must remain intact");

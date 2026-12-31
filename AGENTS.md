@@ -196,7 +196,7 @@ $$
 
 ## Plan 模块
 
-- `plan/` 是交互式训练计划页，逻辑在 `assets/js/plan-*.js`，样式在 `assets/css/plan*.css`，后端说明与迁移在 `supabase/`，方案评审记录在 `docs/plan/`。
+- `plan/` 是交互式训练计划页，逻辑在 `assets/js/plan-*.js`，样式在 `assets/css/plan*.css`，后端说明与迁移在 `supabase/`。
 - 处方与排期逻辑只放在 `plan-core.js`，并且必须有对应的 `tests/plan-*.test.js`；测试统一使用 `node:test`，DOM 测试通过 `tests/helpers/` 直接加载源文件，不依赖 Jekyll 构建产物或绝对路径。
 - 已执行完的一次性数据迁移不长期留在 `_config.yml` 或前端代码中；迁移完成并确认线上数据后即删除。
 - 修改训练参数（组数、百分比、减量与测试周规则）时，同一提交内更新 `supabase/README.md`。

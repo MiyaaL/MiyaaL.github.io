@@ -150,7 +150,7 @@ test("a tested max is marked as a measurement", () => {
 
 test("the all-cycles view draws one line per cycle and keeps one legend entry per lift", () => {
   const current = core.generate(sampleState(core), [], { asOfDate: "2026-11-26" });
-  const archivedState = sampleState(core, { startDate: "2026-08-03", program: "legacy" });
+  const archivedState = sampleState(core, { startDate: "2026-08-03" });
   archivedState.activeCycle.status = "archived";
   const archived = core.generate(archivedState, []);
   archived.cycleLabel = "Cycle 01";

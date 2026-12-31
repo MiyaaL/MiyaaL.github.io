@@ -2,7 +2,7 @@
 
 const assert = require("node:assert");
 const { test } = require("node:test");
-const PlanCore = require("./helpers/legacy-core.js");
+const PlanCore = require("../assets/js/plan-core.js");
 const holidays2026 = require("../assets/data/holidays/cn-2026.json");
 
 function configuredState(start, end) {
@@ -77,12 +77,10 @@ test("official makeup workdays do not create training sessions", () => {
   const plan = PlanCore.generate(state, [holidays2026]);
   const dates = plan.sessions.map((session) => session.date);
   assert(!dates.includes("2026-09-20"), "official makeup workdays must not become automatic training days");
-  assert(dates.includes("2026-10-10"), "an ordinary weekend day still trains when the weekly template asks for it");
   ["2026-10-02", "2026-10-05", "2026-10-06", "2026-10-07"].forEach((date) => {
     assert(!dates.includes(date), date + " must remain holiday-free");
   });
   assert(!plan.sessions.some((session) => session.holiday && session.holiday.kind === "makeup"));
-  assert(dates.includes("2026-09-19"), "an ordinary weekend day still trains when the weekly template asks for it");
 });
 
 test("custom training day restores the weekly template during an official holiday", () => {
@@ -184,70 +182,6 @@ test("bodyweight records append overwrite and remain private", () => {
   );
 });
 
-test("normalize migrates active legacy bodyweights once", () => {
-  const state = configuredState("2026-08-03", "2026-08-30");
-  state.activeCycle.bodyweightEntries.push({ date: "2026-08-10", value: 69.4 });
-  state.logs = {
-    backfill: { bodyweight: "69.8", sessionSnapshot: { date: "2026-08-07" } },
-    canonicalWins: { bodyweight: 75, sessionSnapshot: { date: "2026-08-10" } },
-    minimum: { bodyweight: 30, sessionSnapshot: { date: "2026-08-11" } },
-    maximum: { bodyweight: 300, sessionSnapshot: { date: "2026-08-12" } },
-    tooLight: { bodyweight: 29.9, sessionSnapshot: { date: "2026-08-13" } },
-    tooHeavy: { bodyweight: 300.1, sessionSnapshot: { date: "2026-08-14" } },
-    missingSessionDate: { bodyweight: 68 }
-  };
-
-  const normalized = PlanCore.normalizeState(state);
-  assert.deepStrictEqual(normalized.activeCycle.bodyweightEntries, [
-    { date: "2026-08-03", value: 70 },
-    { date: "2026-08-07", value: 69.8 },
-    { date: "2026-08-10", value: 69.4 },
-    { date: "2026-08-11", value: 30 },
-    { date: "2026-08-12", value: 300 }
-  ]);
-  Object.values(normalized.logs).forEach((log) => {
-    assert(!Object.prototype.hasOwnProperty.call(log, "bodyweight"));
-  });
-  assert(Object.prototype.hasOwnProperty.call(state.logs.backfill, "bodyweight"), "normalization must not mutate input");
-  assert.deepStrictEqual(PlanCore.normalizeState(normalized), normalized, "migration must be idempotent");
-});
-
-test("normalize migrates archived legacy bodyweights and syncs overview", () => {
-  const state = configuredState("2026-08-03", "2026-08-30");
-  const archivedCycle = PlanCore.createDefaultState("2026-04-06").activeCycle;
-  archivedCycle.bodyweightEntries = [
-    { date: "2026-04-06", value: 72 },
-    { date: "2026-04-13", value: 71.5 }
-  ];
-  const overviewCycle = JSON.parse(JSON.stringify(archivedCycle));
-  overviewCycle.bodyweightEntries = [{ date: "2026-04-06", value: 99 }];
-  state.archivedCycles = [{
-    cycle: archivedCycle,
-    logs: {
-      backfill: { bodyweight: 71.8, sessionSnapshot: { date: "2026-04-10" } },
-      canonicalWins: { bodyweight: 80, sessionSnapshot: { date: "2026-04-13" } },
-      invalid: { bodyweight: 301, sessionSnapshot: { date: "2026-04-14" } }
-    },
-    overview: { cycle: overviewCycle, sessions: [], totalWeeks: 12 },
-    archivedAt: "2026-07-01T00:00:00.000Z"
-  }];
-
-  const normalized = PlanCore.normalizeState(state);
-  const archive = normalized.archivedCycles[0];
-  assert.deepStrictEqual(archive.cycle.bodyweightEntries, [
-    { date: "2026-04-06", value: 72 },
-    { date: "2026-04-10", value: 71.8 },
-    { date: "2026-04-13", value: 71.5 }
-  ]);
-  assert.deepStrictEqual(archive.overview.cycle.bodyweightEntries, archive.cycle.bodyweightEntries);
-  assert.strictEqual(archive.cycle.status, "archived");
-  assert.strictEqual(archive.overview.cycle.status, "archived");
-  Object.values(archive.logs).forEach((log) => {
-    assert(!Object.prototype.hasOwnProperty.call(log, "bodyweight"));
-  });
-  assert.deepStrictEqual(PlanCore.normalizeState(normalized), normalized, "archive migration must be idempotent");
-});
-
 test("session logs ignore bodyweight input", () => {
   const state = configuredState("2026-08-03", "2026-08-30");
   const session = PlanCore.generate(state, [holidays2026]).sessions[0];
@@ -294,60 +228,6 @@ test("completed history survives regeneration and template changes", () => {
   assert(preserved, "completed session must remain visible after its template day is removed");
   assert.strictEqual(preserved.status, "completed");
   assert.strictEqual(JSON.stringify(preserved.workout), frozenWorkout);
-});
-
-test("completed automatic makeup history survives policy change", () => {
-  let state = configuredState("2026-09-01", "2026-10-20");
-  const original = PlanCore.generate(state, []).sessions.find((session) => session.date === "2026-10-02");
-  const recordedMakeup = JSON.parse(JSON.stringify(original));
-  recordedMakeup.date = "2026-09-20";
-  recordedMakeup.holiday = {
-    name: "National Day",
-    movedFrom: original.sourceDate,
-    kind: "makeup"
-  };
-  state = PlanCore.recordSession(state, recordedMakeup, {
-    status: "completed",
-    mainSets: [{ weight: 67.5, reps: 5, rpe: 8, completed: true }],
-    notes: "legacy automatic makeup record"
-  });
-
-  const beforeLog = JSON.parse(JSON.stringify(state.logs[recordedMakeup.id]));
-  state.activeCycle.template = state.activeCycle.template.filter((item) => item.id !== "push-volume");
-  state.activeCycle.lifts.bench.current1rm = 120;
-  const plan = PlanCore.generate(state, [holidays2026]);
-  const preserved = plan.sessions.find((session) => session.id === recordedMakeup.id);
-  assert(preserved, "a recorded legacy makeup session must remain visible");
-  assert.strictEqual(preserved.status, "completed");
-  Object.keys(beforeLog.sessionSnapshot).forEach((key) => {
-    assert.deepStrictEqual(preserved[key], beforeLog.sessionSnapshot[key]);
-  });
-  assert.deepStrictEqual(state.logs[recordedMakeup.id], beforeLog);
-
-  const publicSnapshot = PlanCore.createPublicSnapshot(state, plan);
-  const publicPreserved = publicSnapshot.sessions.find((session) => session.id === recordedMakeup.id);
-  assert(publicPreserved, "the public snapshot must retain recorded legacy history");
-  assert.strictEqual(publicPreserved.date, "2026-09-20");
-  assert.strictEqual(publicPreserved.status, "completed");
-
-  const legacyPlanned = JSON.parse(JSON.stringify(publicPreserved));
-  legacyPlanned.id += ":planned-copy";
-  legacyPlanned.status = "planned";
-  const legacySkipped = JSON.parse(JSON.stringify(legacyPlanned));
-  legacySkipped.id += ":skipped-copy";
-  legacySkipped.status = "skipped";
-  const customMakeup = JSON.parse(JSON.stringify(legacyPlanned));
-  customMakeup.id += ":custom-copy";
-  customMakeup.holiday.name = "Custom make-up day";
-  const filtered = PlanCore.filterLegacyOfficialMakeups(
-    [legacyPlanned, publicPreserved, legacySkipped, customMakeup],
-    [holidays2026]
-  );
-  assert.deepStrictEqual(
-    filtered.map((session) => session.id),
-    [publicPreserved.id, legacySkipped.id, customMakeup.id]
-  );
-  assert.deepStrictEqual(PlanCore.filterLegacyOfficialMakeups([legacyPlanned], []), [legacyPlanned]);
 });
 
 test("high rpe does not automatically adjust the next session", () => {

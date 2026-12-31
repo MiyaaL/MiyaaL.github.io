@@ -38,14 +38,12 @@ function settle(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms == null ? 30 : ms));
 }
 
-// options.today pins the page's clock ("YYYY-MM-DD", Asia/Shanghai);
-// options.store is a memory adapter, or omitted for the unconfigured preview;
-// options.mobile switches the calendar to the agenda layout.
-async function loadPlanPage(options) {
+// Shared JSDOM shell for both one-step and two-step Plan page helpers.
+function buildPlanWindow(options) {
   const settings = options || {};
   const dom = new JSDOM(pageHtml({
-    supabaseUrl: settings.store ? "https://example.supabase.co" : "",
-    supabaseKey: settings.store ? "test-key" : ""
+    supabaseUrl: settings.supabaseUrl || "",
+    supabaseKey: settings.supabaseKey || ""
   }), {
     url: "https://miyaal.github.io/plan/",
     runScripts: "outside-only",
@@ -55,14 +53,13 @@ async function loadPlanPage(options) {
   if (settings.today) {
     const fixed = new Date(settings.today + "T04:00:00Z").getTime();
     const RealDate = window.Date;
-    class FixedDate extends RealDate {
+    window.Date = class FixedDate extends RealDate {
       constructor(...args) {
         if (args.length) super(...args);
         else super(fixed);
       }
       static now() { return fixed; }
-    }
-    window.Date = FixedDate;
+    };
   }
   const media = { matches: Boolean(settings.mobile), addEventListener() {}, removeEventListener() {} };
   window.matchMedia = () => media;
@@ -85,12 +82,26 @@ async function loadPlanPage(options) {
   };
   window.URL.createObjectURL = () => "blob:test";
   window.URL.revokeObjectURL = () => {};
-
   SCRIPTS.slice(0, 3).forEach((name) => window.eval(readSource("assets/js/" + name)));
+  return { window, requested };
+}
+
+// options.today pins the page's clock ("YYYY-MM-DD", Asia/Shanghai);
+// options.store is a memory adapter, or omitted for the unconfigured preview;
+// options.mobile switches the calendar to the agenda layout.
+async function loadPlanPage(options) {
+  const settings = options || {};
+  const { window, requested } = buildPlanWindow({
+    today: settings.today,
+    mobile: settings.mobile,
+    holidays: settings.holidays,
+    supabaseUrl: settings.store ? "https://example.supabase.co" : "",
+    supabaseKey: settings.store ? "test-key" : ""
+  });
   if (settings.store) {
     window.PlanStore.createSupabaseAdapter = () => settings.store;
   }
-  window.eval(readSource("assets/js/plan-app.js"));
+  startPlanApp(window);
   await settle();
 
   const document = window.document;
@@ -112,8 +123,7 @@ async function loadPlanPage(options) {
   };
 }
 
-// A configured, active cycle. `program: "legacy"` builds one saved before the
-// feedback program existed, as archived cycles and old backups still are.
+// A configured, active cycle.
 function sampleState(core, overrides) {
   const options = overrides || {};
   const start = options.startDate || "2026-11-02";
@@ -130,7 +140,6 @@ function sampleState(core, overrides) {
       baseline1rm: lifts[key][0], current1rm: lifts[key][0], target1rm: lifts[key][1]
     });
   });
-  if (options.program === "legacy") delete cycle.programRevision;
   return state;
 }
 
@@ -154,40 +163,12 @@ module.exports = {
 // plan-app.js, startPlanApp() runs it.
 function createPlanWindow(options) {
   const settings = options || {};
-  const dom = new JSDOM(pageHtml({ supabaseUrl: "https://example.supabase.co", supabaseKey: "test-key" }), {
-    url: "https://miyaal.github.io/plan/",
-    runScripts: "outside-only",
-    pretendToBeVisual: true
+  const { window } = buildPlanWindow({
+    today: settings.today,
+    mobile: settings.mobile,
+    supabaseUrl: "https://example.supabase.co",
+    supabaseKey: "test-key"
   });
-  const { window } = dom;
-  if (settings.today) {
-    const fixed = new Date(settings.today + "T04:00:00Z").getTime();
-    const RealDate = window.Date;
-    window.Date = class FixedDate extends RealDate {
-      constructor(...args) {
-        if (args.length) super(...args);
-        else super(fixed);
-      }
-      static now() { return fixed; }
-    };
-  }
-  const media = { matches: Boolean(settings.mobile), addEventListener() {}, removeEventListener() {} };
-  window.matchMedia = () => media;
-  window.fetch = async (url) => {
-    const match = String(url).match(/cn-(\d{4})\.json$/);
-    const file = match && path.join(ROOT, "assets/data/holidays/cn-" + match[1] + ".json");
-    if (!file || !fs.existsSync(file)) return { ok: false, status: 404, json: async () => ({}) };
-    return { ok: true, json: async () => JSON.parse(fs.readFileSync(file, "utf8")) };
-  };
-  window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
-  window.HTMLDialogElement.prototype.close = function () {
-    if (!this.hasAttribute("open")) return;
-    this.removeAttribute("open");
-    this.dispatchEvent(new window.Event("close"));
-  };
-  window.URL.createObjectURL = () => "blob:test";
-  window.URL.revokeObjectURL = () => {};
-  SCRIPTS.slice(0, 3).forEach((name) => window.eval(readSource("assets/js/" + name)));
   window.PlanStore.createMemoryAdapter = createMemoryAdapter;
   return { window, holidays: holidays(2026) };
 }

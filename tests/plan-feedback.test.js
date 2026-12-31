@@ -103,34 +103,6 @@ test("today's cap does not flatten the weeks that have not arrived yet", () => {
   });
 });
 
-test("work logged before the cycle adopted the program still confirms its reference", () => {
-  let state = sampleState(core, { program: "legacy" });
-  ["2026-11-02", "2026-11-09"].forEach((date) => {
-    const plan = generate(state, date);
-    state = logAsPrescribed(core, plan.state, on(plan, date));
-  });
-  state = core.adoptFeedbackProgram(state, "2026-11-26");
-  const plan = generate(state, "2026-11-26");
-  assert.deepStrictEqual(plan.performance.bench.map((entry) => entry.date), ["2026-11-02", "2026-11-09"],
-    "both strength days count as observations");
-  assert.ok(plan.cycle.lifts.bench.current1rm >= 90, "finished work never lowers the estimate");
-});
-
-test("adopting the program mid-cycle does not put two deload weeks back to back", () => {
-  const state = core.adoptFeedbackProgram(sampleState(core, { program: "legacy" }), "2026-11-26");
-  const plan = generate(state, "2026-11-26");
-  const weeks = {};
-  plan.sessions.filter((session) => session.type === "push-strength").forEach((session) => {
-    weeks[session.date] = session.phase.key;
-  });
-  const keys = Object.keys(weeks).sort().map((date) => weeks[date]);
-  keys.forEach((key, index) => {
-    assert.ok(!(key === "deload" && keys[index - 1] === "deload"), "deload follows deload at index " + index);
-  });
-  assert.strictEqual(weeks["2026-11-23"], "deload", "the calendar wave's deload stays where it was");
-  assert.match(weeks["2026-11-30"], /^load-/, "the week after it builds again");
-});
-
 test("completing prescribed work lets the cap rise with it", () => {
   const state = logThrough(sampleState(core), "2027-01-10");
   const plan = generate(state, "2027-01-11");
@@ -413,42 +385,21 @@ test("holiday calendars are applied per year and incomplete ones are flagged", (
   assert.deepStrictEqual(holidays(2027).periods.flatMap((period) => period.daysOff), ["2027-01-01"]);
 });
 
-test("adopting the program leaves past and logged sessions exactly as they were", () => {
-  let state = sampleState(core, { program: "legacy" });
-  ["2026-11-02", "2026-11-03", "2026-11-04"].forEach((date) => {
-    const plan = generate(state, date);
-    state = logAsPrescribed(core, plan.state, on(plan, date));
-  });
-  const before = generate(state, "2026-11-26");
-  assert.ok(before.sessions.every((session) => session.program !== core.FEEDBACK_PROGRAM));
-  const adopted = core.adoptFeedbackProgram(state, "2026-11-26");
-  assert.strictEqual(adopted.activeCycle.programRevisionFromDate, "2026-11-26");
-  assert.strictEqual(core.adoptFeedbackProgram(adopted, "2026-12-01").activeCycle.programRevisionFromDate, "2026-11-26",
-    "adoption happens once");
-  const after = generate(adopted, "2026-11-26");
-  const prescriptions = (plan, test) => plan.sessions.filter(test).map((session) => [session.id, session.phase, session.workout]);
-  assert.deepStrictEqual(prescriptions(after, (session) => session.date < "2026-11-26"),
-    prescriptions(before, (session) => session.date < "2026-11-26"));
-  assert.ok(after.sessions.filter((session) => session.date >= "2026-11-26")
-    .every((session) => session.program === core.FEEDBACK_PROGRAM));
-  const archived = sampleState(core, { program: "legacy" });
-  archived.activeCycle.status = "archived";
-  assert.strictEqual(core.adoptFeedbackProgram(archived, "2026-11-26").activeCycle.programRevision, "legacy");
-});
+test("volume days use moderate submaximal percentages without a heavy top single", () => {
+  const state = sampleState(core);
+  state.activeCycle.template = core.DEFAULT_TEMPLATE.concat([
+    { id: "squat-volume", weekday: 6, type: "squat-volume", label: "Squat · Volume" }
+  ]);
+  const plan = generate(state, "2026-11-02");
+  const benchVol = plan.sessions.filter((session) => session.type === "push-volume" && /^load-/.test(session.phase.key));
+  const byWeek = (items, blockWeek) => items.find((session) => session.phase.blockWeek === blockWeek).workout.workSets;
+  assert.deepStrictEqual(byWeek(benchVol, 0).map((s) => [s.sets, s.reps, s.percentage]), [[4, 10, 0.65]]);
+  assert.deepStrictEqual(byWeek(benchVol, 1).map((s) => [s.sets, s.reps, s.percentage]), [[4, 9, 0.675]]);
+  assert.deepStrictEqual(byWeek(benchVol, 2).map((s) => [s.sets, s.reps, s.percentage]), [[4, 8, 0.7]]);
 
-test("stored Chinese copy is shown in English", () => {
-  const stored = sampleState(core, { program: "legacy" });
-  stored.activeCycle.title = "推拉蹲 + 推";
-  stored.activeCycle.template.forEach((item) => { item.label = { pull: "拉" }[item.type] || "推 · 强度"; });
-  stored.activeCycle.lifts.bench.label = "杠铃卧推";
-  const state = core.normalizeState(stored);
-  assert.strictEqual(state.activeCycle.title, "Push / Pull / Squat · 4 sessions per week");
-  assert.strictEqual(state.activeCycle.lifts.bench.label, "Bench press");
-  assert.strictEqual(stored.activeCycle.lifts.bench.label, "杠铃卧推", "the input is not mutated");
-  assert.doesNotMatch(JSON.stringify(core.createPublicSnapshot(state, generate(state, "2026-11-02"))), /[㐀-鿿]/);
-  assert.strictEqual(core.localize("递进第 2 周"), "Build week 2");
-  assert.strictEqual(core.localize("杠铃卧推 · 周期目标"), "Bench press · Goal test");
-  assert.strictEqual(core.localize("2–3 分钟"), "2–3 min");
+  const squatVol = plan.sessions.filter((session) => session.type === "squat-volume" && /^load-/.test(session.phase.key));
+  assert.deepStrictEqual(byWeek(squatVol, 0).map((s) => [s.sets, s.reps, s.percentage]), [[3, 8, 0.675]]);
+  assert.deepStrictEqual(byWeek(squatVol, 1).map((s) => [s.sets, s.reps, s.percentage]), [[3, 8, 0.7]]);
 });
 
 test("the page shows the appended recovery week in cycle meta and renders Peak, Taper, and Recovery badges", async () => {
