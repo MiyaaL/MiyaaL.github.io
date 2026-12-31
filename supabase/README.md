@@ -116,6 +116,18 @@ Publishable Key 设计为浏览器公开使用；真正的访问控制由迁移�
 
 > **Supabase 免费版自动暂停**：免费项目在连续 7 天无数据库活动后会被 Supabase 自动暂停（请求可能返回 `540`、CORS/网络错误或超时）。页面对 Supabase 请求设置了 8 秒超时；点击 `Owner sign-in` 检测到服务不可达时，会弹出 `Sync unavailable` 对话框，提示免费项目可能已暂停，并提供直达该项目的 Supabase Dashboard 恢复链接与 **Retry sign-in** 按钮。无本地缓存且不可达时，空态也会提示恢复并允许重试，而不会误报“尚未发布计划”。
 
+### 自动保活与自动恢复（GitHub Actions）
+
+仓库内置定时工作流 `.github/workflows/supabase-keepalive.yml`（调用 `scripts/supabase-keepalive.js`），每 3 天自动执行一次，也支持在 GitHub Actions 页面手动点 **Run workflow**：
+
+1. **自动保活（无需额外配置）**：自动读取 `_config.yml` 中的 `supabase_url` 与 `supabase_publishable_key`，对公开表 `fitness_plan_public` 执行一次只读查询，维持数据库活跃、防止 7 天休眠。
+2. **自动恢复（需配置 Secret）**：若项目已经处于 `INACTIVE` / 暂停状态，脚本需要调用 Supabase Management API（`POST /v1/projects/{ref}/restore`）才能自动唤醒：
+   - 打开 [Supabase Account → Access Tokens](https://supabase.com/dashboard/account/tokens) 生成一个 Personal Access Token；
+   - 在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中新增名为 `SUPABASE_ACCESS_TOKEN` 的 Repository secret；
+   - 之后定时任务或手动运行检测到暂停时，会自动触发恢复并轮询等待 PostgREST 恢复可读。
+
+> 注意：GitHub 对超过 60 天没有任何 commit 的公开仓库会自动暂停 `schedule` 定时任务；如果超过 60 天未更新站点，需在仓库的 Actions 页面手动重新启用该 workflow。
+
 ## 5. 验证
 
 测试只依赖 Node 22 与 `package.json` 里的 `jsdom`，不需要 Docker 或 Jekyll 构建。浏览器测试通过 `tests/helpers/dom.js` 直接读取 `plan/index.html` 源文件：
