@@ -79,6 +79,7 @@ _posts/
 │   ├── cs224n/              # Stanford CS224N
 │   └── cs336/               # Stanford CS336
 ├── essays/                  # 个人随笔
+├── after-hours/             # 心灵树洞（After Hours，规范标签：After Hours）
 ├── derivations/             # Derivations
 ├── chip-architecture/       # 芯片架构
 └── technical-analysis/      # 技术分析与 HTML 报告
@@ -133,7 +134,7 @@ source_commit: 0123abc
 - Blog 顶部使用 `topic-directory-*` 组件展示高层主题；每个高层主题占一行，右侧可包含一个或多个入口。
 - 所有课程入口必须合并在同一个“COURSE SERIES”行中，不得为每门课程重复创建课程标签行。
 - 主题与文章数必须从 `site.posts`、series 或 tags 动态计算，不手写会过期的数量。
-- 只展示已经有文章的主题，不创建空目录。目前 DERIVATIONS 行由 `Derivations` 标签驱动，PERSONAL 行由 `Essays` 标签驱动；以后可按同样方式增加芯片架构、技术分析等行。行标签与入口标题使用英文。
+- 只展示已经有文章的主题，不创建空目录。目前 DERIVATIONS 行由 `Derivations` 标签驱动，TECHNICAL ANALYSIS 下的 DeepInfer 入口由 `DeepInfer` 标签驱动，PERSONAL 行由 `Essays`（个人随笔）与 `After Hours`（心灵树洞）标签驱动，各入口均仅在对应标签存在已发布文章时展示；以后可按同样方式增加芯片架构等行。行标签与入口标题使用英文。
 - 标签主题入口使用 `/blog/?tag=<标签>`，并确认 Blog 初始化时能自动选中对应标签。
 - 桌面端同一主题的多个入口优先并列；移动端保持字号并改为纵向堆叠。
 

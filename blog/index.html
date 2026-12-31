@@ -12,6 +12,7 @@ scripts: [blog-search]
 {% assign derivation_posts = published_posts | where_exp: "post", "post.tags contains 'Derivations'" %}
 {% assign deepinfer_posts = published_posts | where_exp: "post", "post.tags contains 'DeepInfer'" %}
 {% assign essay_posts = published_posts | where_exp: "post", "post.tags contains 'Essays'" %}
+{% assign after_hours_posts = published_posts | where_exp: "post", "post.tags contains 'After Hours'" %}
 {% assign all_tags = "" | split: "" %}
 {% for post in published_posts %}
   {% if post.tags %}
@@ -88,19 +89,30 @@ scripts: [blog-search]
         </div>
       {% endif %}
 
-      {% if essay_posts.size > 0 %}
+      {% if essay_posts.size > 0 or after_hours_posts.size > 0 %}
         <div class="topic-directory-row">
           <div class="topic-directory-label">
             <span class="topic-directory-kicker">PERSONAL</span>
           </div>
           <div class="topic-directory-items">
-            <a class="topic-directory-link" href="{{ '/blog/' | relative_url }}?tag={{ 'Essays' | url_encode }}">
-              <span class="topic-directory-copy">
-                <span class="topic-directory-title">Essays</span>
-                <span class="topic-directory-meta">{{ essay_posts.size }} {% if essay_posts.size == 1 %}essay{% else %}essays{% endif %} · Personal notes</span>
-              </span>
-              <span class="topic-directory-arrow" aria-hidden="true">→</span>
-            </a>
+            {% if essay_posts.size > 0 %}
+              <a class="topic-directory-link" href="{{ '/blog/' | relative_url }}?tag={{ 'Essays' | url_encode }}">
+                <span class="topic-directory-copy">
+                  <span class="topic-directory-title">Essays</span>
+                  <span class="topic-directory-meta">{{ essay_posts.size }} {% if essay_posts.size == 1 %}essay{% else %}essays{% endif %} · Personal notes</span>
+                </span>
+                <span class="topic-directory-arrow" aria-hidden="true">→</span>
+              </a>
+            {% endif %}
+            {% if after_hours_posts.size > 0 %}
+              <a class="topic-directory-link" href="{{ '/blog/' | relative_url }}?tag={{ 'After Hours' | url_encode }}">
+                <span class="topic-directory-copy">
+                  <span class="topic-directory-title">After Hours</span>
+                  <span class="topic-directory-meta">{{ after_hours_posts.size }} {% if after_hours_posts.size == 1 %}entry{% else %}entries{% endif %} · Late-night reflections</span>
+                </span>
+                <span class="topic-directory-arrow" aria-hidden="true">→</span>
+              </a>
+            {% endif %}
           </div>
         </div>
       {% endif %}

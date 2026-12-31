@@ -10,7 +10,7 @@ require "pathname"
 require "yaml"
 
 ROOT = Pathname(__dir__).parent.expand_path
-TOPIC_DIRECTORIES = %w[courses essays derivations chip-architecture technical-analysis].freeze
+TOPIC_DIRECTORIES = %w[courses essays after-hours derivations chip-architecture technical-analysis].freeze
 CONTENT_PATHS = %w[_posts _drafts].flat_map do |directory|
   ROOT.join(directory).glob("**/*.{md,html}")
 end.sort.freeze
@@ -534,7 +534,13 @@ end
 unless blog_page.include?("?tag={{ 'Derivations' | url_encode }}")
   add_error(errors, blog_path, "DERIVATIONS 入口必须使用 /blog/?tag=Derivations 标签筛选")
 end
-unless %w[cs224n_posts.size cs336_posts.size derivation_posts.size essay_posts.size].all? { |count| blog_page.include?(count) }
+unless blog_page.match?(/\{% if essay_posts\.size > 0 or after_hours_posts\.size > 0 %\}.*?>PERSONAL<.*?\{% endif %\}/m)
+  add_error(errors, blog_path, "PERSONAL 主题行必须仅在存在 Essays 或 After Hours 已发布文章时展示")
+end
+unless blog_page.include?("?tag={{ 'After Hours' | url_encode }}")
+  add_error(errors, blog_path, "After Hours 入口必须使用 /blog/?tag=After%20Hours 标签筛选")
+end
+unless %w[cs224n_posts.size cs336_posts.size derivation_posts.size essay_posts.size after_hours_posts.size].all? { |count| blog_page.include?(count) }
   add_error(errors, blog_path, "主题文章数必须由 Jekyll 动态计算")
 end
 
