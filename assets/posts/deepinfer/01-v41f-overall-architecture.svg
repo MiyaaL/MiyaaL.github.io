@@ -1,0 +1,219 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="900" viewBox="0 0 1000 720" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">DeepSeek-V4.1-Flash 40+3 层整体架构与数据流全景</title>
+  <desc id="d">DeepSeek-V4.1-Flash 的完整 40+3 层异构架构与数据流全景：文本与视觉图像经 32 层 ViT、3x3 降采样及 2 层 GELU 投影融合为多模态序列，扩展至 4 路 Shifted mHC 残差主干；经 Encoder L0-L1 纯 SWA（L1 挂载 Engram #1）与 L2-L19 C2 压缩 CSA2（L2/L8/L14 为 KV 与索引源层，L14 挂载 Engram #2）；在 L20 CED 编解码分界单次投影全局 C1 KV、Index-K 与 16K 候选块源，Prefill 对 Decoder 仅做末尾 128 token 的 Bounded Replay；L20-L39 Decoder 全 20 层共享 L20 KV（L24/28/32/36 重算稀疏索引），经 Shifted mHC 直接折叠至 LM Head；L40-L42 DSpark 基于 L37-L39 特征进行 3 层并行块草稿、Rank-256 Markov 修正与置信度变长验证。</desc>
+
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#a15c07"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1000" height="720" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="28" font-size="15.5" font-weight="700" fill="#1c2128">DeepSeek-V4.1-Flash 40+3 层整体架构与数据流全景</text>
+  <text x="24" y="48" font-size="12" fill="#59636e">非对称 CED (20+20) · 4 路 Shifted mHC · 4 KV 源 / 8 稀疏索引源 · Engram 条件记忆 · 3 层 DSpark 投机草稿</text>
+
+  <!-- Legend Pills (single clean row right of title) -->
+  <rect x="540" y="11" width="84" height="21" rx="10.5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="582" y="25" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">Encoder</text>
+
+  <rect x="630" y="11" width="82" height="21" rx="10.5" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="671" y="25" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">全局 KV</text>
+
+  <rect x="718" y="11" width="86" height="21" rx="10.5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="761" y="25" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle">Decoder</text>
+
+  <rect x="810" y="11" width="76" height="21" rx="10.5" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="848" y="25" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">Engram</text>
+
+  <rect x="892" y="11" width="86" height="21" rx="10.5" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="935" y="25" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">CED 边界</text>
+
+  <line x1="20" y1="60" x2="980" y2="60" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- BAND 1: Multimodal Input & 4-Stream mHC Backbone -->
+  <rect x="20" y="68" width="960" height="122" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="86" font-size="11.5" font-weight="700" fill="#59636e" letter-spacing="0.04em">1 · 原生多模态输入与 4 路 mHC 残差主干构建</text>
+
+  <!-- Row 1 Left: Text Tokens -->
+  <rect x="34" y="94" width="218" height="38" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="46" y="111" font-size="12" font-weight="700" fill="#1c2128">文本 Token 序列</text>
+  <text x="46" y="126" font-size="11" fill="#59636e">词表 129,280 → 嵌入维度 5120</text>
+
+  <!-- Arrow Text -> Multimodal Sequence -->
+  <path d="M252 113 H513" fill="none" stroke="#59636e" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+  <rect x="308" y="103" width="154" height="20" rx="10" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="385" y="117" font-size="10.5" font-weight="600" fill="#59636e" text-anchor="middle">文本嵌入 [N_t, 5120]</text>
+
+  <!-- Row 2 Left: Image Patches -> ViT + Downsample + Projector -->
+  <rect x="34" y="140" width="134" height="40" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="46" y="157" font-size="12" font-weight="700" fill="#1c2128">图像 Patch</text>
+  <text x="46" y="173" font-size="11" fill="#59636e">p = 14 · 原始 RGB</text>
+
+  <path d="M168 160 H188" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <rect x="190" y="140" width="302" height="40" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.1"/>
+  <text x="202" y="157" font-size="12" font-weight="700" fill="#1b4b8a">32L ViT (d=1024, 16H, 2D RoPE)</text>
+  <text x="202" y="173" font-size="11" fill="#1c2128">3×3 空间降采样 (9216) → 2L GELU 投影 (5120)</text>
+
+  <path d="M492 160 H513" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <!-- Right-Mid: Multimodal Sequence -->
+  <rect x="515" y="94" width="212" height="86" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1.1"/>
+  <text x="528" y="114" font-size="12.5" font-weight="700" fill="#1c2128">多模态融合序列</text>
+  <text x="528" y="132" font-size="11" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>[N, 5120] + 图像位置掩码</text>
+  <text x="528" y="150" font-size="11" fill="#59636e">图文特征交织 + 图像边界符</text>
+  <text x="528" y="168" font-size="11" fill="#854b05">驱动 MoE 双偏置 / Engram 屏蔽</text>
+
+  <path d="M727 137 H749" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <!-- Far Right: Expand to 4-stream mHC -->
+  <rect x="751" y="94" width="215" height="86" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="764" y="114" font-size="12.5" font-weight="700" fill="#1b4b8a">扩展 4 路 mHC 残差主干</text>
+  <text x="764" y="133" font-size="11.5" font-weight="600" fill="#1b4b8a" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>[N, 5120] → [N, 4, 5120]</text>
+  <text x="764" y="151" font-size="11" fill="#1c2128">20 步 Sinkhorn 双随机流形</text>
+  <text x="764" y="168" font-size="11" fill="#59636e">Single-Pass 半层偏移混流</text>
+
+  <!-- BAND 2: Causal Encoder (Stage 1 & Stage 2) -->
+  <rect x="20" y="216" width="960" height="138" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="234" font-size="11.5" font-weight="700" fill="#1b4b8a" letter-spacing="0.03em">2 · CAUSAL ENCODER (L0–L19, 20L)</text>
+  <text x="340" y="234" font-size="11" font-weight="600" fill="#59636e">Prefill 全序列前向 · 活跃参数 ~8B</text>
+
+  <!-- Orthogonal Bus: Band 1 -> Band 2 (painted over Band 2 frame, clear of kicker) -->
+  <path d="M858 180 V200 H286 V241" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <rect x="444" y="190" width="224" height="20" rx="10" fill="#ffffff" stroke="#245da6" stroke-width="1"/>
+  <text x="556" y="204" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">4 路残差主干进入 Causal Encoder</text>
+
+  <!-- Stage 1: L0-L1 -->
+  <rect x="34" y="243" width="278" height="99" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="47" y="263" font-size="13" font-weight="700" fill="#1b4b8a">Stage 1 · L0–L1 起始层 (2L)</text>
+  <text x="47" y="282" font-size="11.5" fill="#1c2128">纯 SWA 滑窗注意力 (W = 128 · MXFP8)</text>
+  <text x="47" y="300" font-size="11.5" fill="#59636e">384E Top-6 MoE + 1 共享专家 (W4A8)</text>
+  <rect x="46" y="311" width="254" height="22" rx="5" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="173" y="326" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">L1 挂载 Engram #1 (O(1) 条件记忆)</text>
+
+  <!-- Arrow Stage 1 -> Stage 2 -->
+  <path d="M312 292 H337" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <!-- Stage 2: L2-L19 -->
+  <rect x="339" y="243" width="388" height="99" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="352" y="263" font-size="13" font-weight="700" fill="#1b4b8a">Stage 2 · L2–L19 编码主体 (18L · C2 压缩)</text>
+  <text x="352" y="282" font-size="11.5" fill="#1c2128">SWA (W=128) + C2 (2:1) CSA2 稀疏注意力 (Top-512, FP4)</text>
+  <text x="352" y="300" font-size="11.5" font-weight="600" fill="#0d5e58">Full KV / Index 源层: L2, L8, L14 (每 6 层 1 组 · 其余 Reuse)</text>
+  <rect x="351" y="311" width="364" height="22" rx="5" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="533" y="326" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">L14 挂载 Engram #2 (压缩序列 KV: 3×(144+34) = 534 B/tok)</text>
+
+  <!-- Engram Side Panel -->
+  <path d="M755 322 H729" fill="none" stroke="#a15c07" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-amber)"/>
+  <rect x="756" y="243" width="210" height="99" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="769" y="263" font-size="12.5" font-weight="700" fill="#854b05">Engram 条件记忆 (~196B)</text>
+  <text x="769" y="282" font-size="11" fill="#1c2128">2/3/4-gram × 8 头 = 24 质数表/层</text>
+  <text x="769" y="299" font-size="11" fill="#59636e">词表语义压缩: 129,280 → 99,092</text>
+  <text x="769" y="316" font-size="11" fill="#1c2128">上下文门控注入 L1 / L14 残差流</text>
+  <text x="769" y="333" font-size="11" font-weight="600" fill="#854b05">严格位于 L20 前 · 天然兼容 CED</text>
+
+  <!-- BAND 3: CED Boundary (L20), Stage 3 Decoder (L20-L39) & Stage 4 DSpark (L40-L42) -->
+  <rect x="20" y="382" width="960" height="232" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="400" font-size="11.5" font-weight="700" fill="#911c13" letter-spacing="0.03em">3 · CED 编解码边界 (L20)</text>
+  <text x="312" y="400" font-size="11.5" font-weight="700" fill="#5638a3" letter-spacing="0.03em">DECODER (L20–L39, 20 层) · DSPARK 投机草稿 (L40–L42, 3 层)</text>
+
+  <!-- Orthogonal Bus: Band 2 -> Band 3 (painted over Band 3 frame, clear of kicker) -->
+  <path d="M533 342 V367 H244 V406" fill="none" stroke="#b42318" stroke-width="1.6" marker-end="url(#arr-red)"/>
+  <rect x="278" y="357" width="236" height="20" rx="10" fill="#ffffff" stroke="#b42318" stroke-width="1"/>
+  <text x="396" y="371" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">L19 末层隐状态 → CED 编解码边界</text>
+
+  <!-- Col 1: L20 CED Boundary -->
+  <rect x="34" y="408" width="228" height="194" rx="7" fill="#fceeed" stroke="#b42318" stroke-width="1.4"/>
+  <text x="47" y="429" font-size="13" font-weight="700" fill="#911c13">L20 CED 编解码分界</text>
+  <text x="47" y="448" font-size="11.5" fill="#1c2128">单次投影共享全局 KV (C1)</text>
+  <text x="47" y="466" font-size="11.5" font-weight="600" fill="#911c13">禁止 KV 共享跨过 L20 边界</text>
+  <line x1="47" y1="478" x2="249" y2="478" stroke="#e8c3bf" stroke-width="1"/>
+  <text x="47" y="497" font-size="11.5" font-weight="600" fill="#0d5e58">• 全序列隐状态 → 写 L20 KV</text>
+  <text x="47" y="516" font-size="11.5" font-weight="600" fill="#5638a3">• Prefill 跳过 Decoder 主体:</text>
+  <text x="57" y="534" font-size="11" fill="#1c2128">仅末尾 128 tok Bounded Replay</text>
+  <text x="57" y="551" font-size="11" fill="#59636e">Prefill 活跃参数降至 ~8B</text>
+  <line x1="47" y1="564" x2="249" y2="564" stroke="#e8c3bf" stroke-width="1"/>
+  <text x="47" y="582" font-size="11" fill="#1c2128">• Decode 阶段逐 token 走全 40 层</text>
+  <text x="57" y="596" font-size="11" fill="#59636e">(~16B 激活 · 直读 L20 全局 KV)</text>
+
+  <!-- Branch arrows from L20 CED Boundary -->
+  <path d="M262 446 H310" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+  <rect x="266" y="422" width="40" height="19" rx="9.5" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="286" y="435" font-size="10.5" font-weight="600" fill="#0d5e58" text-anchor="middle">全长</text>
+
+  <path d="M262 558 H310" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+  <rect x="263" y="534" width="46" height="19" rx="9.5" fill="#ffffff" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="286" y="547" font-size="10" font-weight="600" fill="#5638a3" text-anchor="middle">末128t</text>
+
+  <!-- Col 2 Top: L20 Global Shared KV & Candidate Source -->
+  <rect x="312" y="408" width="352" height="76" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="324" y="429" font-size="13" font-weight="700" fill="#0d5e58">L20 全局共享 KV / Index-K / 候选块源</text>
+  <text x="324" y="448" font-size="11" fill="#1c2128">C1 主 KV (FP4 288B) + Index-K (MXFP4 68B) = 356 B/tok</text>
+  <text x="324" y="467" font-size="11" font-weight="600" fill="#0d5e58">候选块源: 8-tok 块 max-pool → 2,048×8 = 16K 候选</text>
+
+  <!-- Shared KV vertical dashed arrow -->
+  <path d="M402 484 V512" fill="none" stroke="#0f766e" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-teal)"/>
+  <rect x="416" y="488" width="166" height="20" rx="10" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="499" y="502" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">20 层全共享唯一 C1 KV</text>
+
+  <!-- Col 2 Bottom: Stage 3 Decoder (L20-L39) -->
+  <rect x="312" y="514" width="352" height="88" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="324" y="534" font-size="13" font-weight="700" fill="#5638a3">Stage 3 · Decoder (L20–L39, 20L · C1)</text>
+  <text x="324" y="553" font-size="11" fill="#1c2128">SWA (W=128) + C1 CSA2 (Top-512) · 全共享 L20 主 KV</text>
+  <text x="324" y="572" font-size="11" font-weight="600" fill="#5638a3">Full: L20 · Reindex: L24/28/32/36 (每4L) · 其余 Reuse</text>
+  <text x="324" y="591" font-size="11" fill="#59636e">384E Top-6 MoE + 1 共享专家 · 4 路 Shifted mHC</text>
+
+  <!-- Branch arrows from Decoder to LM Head and DSpark -->
+  <path d="M664 544 H680 V446 H696" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+  <path d="M664 572 H696" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <!-- Col 3 Top: Shifted mHC Fold -> LM Head -->
+  <rect x="698" y="408" width="268" height="76" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="710" y="429" font-size="12.5" font-weight="700" fill="#5638a3">Shifted mHC 折叠 → LM Head</text>
+  <text x="710" y="448" font-size="11" fill="#1c2128">L39 偏移混流直接折叠 4 路 → 5120</text>
+  <text x="710" y="467" font-size="11" fill="#59636e">省去独立折叠头 · RMSNorm + LM Head</text>
+
+  <!-- Col 3 Bottom: Stage 4 DSpark (L40-L42) -->
+  <rect x="698" y="496" width="268" height="106" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="710" y="516" font-size="12.5" font-weight="700" fill="#5638a3">Stage 4 · DSpark (L40–L42, 3L)</text>
+  <text x="710" y="535" font-size="11" fill="#1c2128">提取 L37–L39 特征 → 3 层纯 SWA (128)</text>
+  <text x="710" y="553" font-size="11" fill="#59636e">轻量 MoE: 128E Top-3 + 1 共享 · 块并行草稿</text>
+  <text x="710" y="571" font-size="11" fill="#1c2128">一阶低秩 Markov Head (Rank = 256)</text>
+  <text x="710" y="589" font-size="11" font-weight="600" fill="#5638a3">Confidence Head 预测接受率 → 变长验证</text>
+
+  <!-- BAND 4: Bottom Macro Summary Bar -->
+  <rect x="20" y="626" width="960" height="80" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+
+  <rect x="34" y="636" width="222" height="60" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="145" y="659" font-size="13.5" font-weight="700" fill="#1b4b8a" text-anchor="middle">~763B 总参数规模</text>
+  <text x="145" y="680" font-size="10.5" fill="#1c2128" text-anchor="middle">552B MoE + 196B Engram + ViT/草稿</text>
+
+  <rect x="268" y="636" width="220" height="60" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="378" y="659" font-size="13.5" font-weight="700" fill="#5638a3" text-anchor="middle">Prefill ~8B / Decode ~16B</text>
+  <text x="378" y="680" font-size="10.5" fill="#1c2128" text-anchor="middle">CED 跳过 Decoder 主体 · Prefill 算力减半</text>
+
+  <rect x="500" y="636" width="250" height="60" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="625" y="659" font-size="13.5" font-weight="700" fill="#0d5e58" text-anchor="middle">全局 KV 890 B/tok (46× 压缩)</text>
+  <text x="625" y="680" font-size="10.5" fill="#1c2128" text-anchor="middle">3×(144+34) + 1×(288+68) · 4 源层 + FP4</text>
+
+  <rect x="762" y="636" width="204" height="60" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="864" y="659" font-size="13.5" font-weight="700" fill="#854b05" text-anchor="middle">1M 上下文窗口</text>
+  <text x="864" y="680" font-size="10.5" fill="#1c2128" text-anchor="middle">64K 原生 × 16× YaRN (1,048,576)</text>
+</svg>

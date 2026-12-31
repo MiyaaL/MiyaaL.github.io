@@ -1,0 +1,319 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="931" viewBox="0 0 1020 760" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">CSA2 与 SWA 双路注意力及层级稀疏索引架构</title>
+  <desc id="d">DeepSeek-V4.1-Flash 注意力与稀疏索引全景：Part A 展示单层双路注意力与 C2 压缩，输入 5120 维隐状态经 Q-LoRA (1280 到 64x512)、SWA 独立滑窗 KV (512 维 MXFP8, 与同层共享 16x YaRN RoPE，纯 SWA 层使用 Base RoPE, W=128) 与 CSA2 压缩 KV (Encoder 经 A/Gate 2:1 逐通道 softmax 门控压缩，Decoder 为 C1，FP4 288 B/槽位, 16x YaRN) 进入统一 Softmax [SWA 128 | CSA2 Top-512 | FP32 Sink]，输出经 Value 共轭 RoPE 与分组 O-LoRA (8x1024 到 5120) 还原；Part B 展示 40 层跨层共享三模式（Full: L2/8/14/20，Reindex: L24/28/32/36，Reuse: 其余层）与严格嵌套不变量，以及 L20 层级稀疏索引级联（1M 上下文经 FP4 MQA 打分、8-tok 块 max-pool 筛出 2048 候选块即 16K token，供后段精细选出 Top-512）与全局 KV 890 B/tok 拆解。</desc>
+
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#a15c07"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1020" height="760" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="28" font-size="15.5" font-weight="700" fill="#1c2128">CSA2 与 SWA 双路注意力及层级稀疏索引架构</text>
+  <text x="24" y="48" font-size="12" fill="#59636e">单层双路统一 Softmax + C2 压缩 · 跨层 Full / Reindex / Reuse 三模式 · L20 候选块 64× 剪枝 · 890 B/tok 拆解</text>
+
+  <!-- Legend Pills -->
+  <rect x="606" y="11" width="94" height="21" rx="10.5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="653" y="25" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">Q / 主计算</text>
+
+  <rect x="706" y="11" width="98" height="21" rx="10.5" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="755" y="25" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">SWA / 主 KV</text>
+
+  <rect x="810" y="11" width="96" height="21" rx="10.5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="858" y="25" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle">稀疏索引器</text>
+
+  <rect x="912" y="11" width="88" height="21" rx="10.5" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="956" y="25" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">C2 压缩</text>
+
+  <line x1="20" y1="60" x2="1000" y2="60" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- ================= PART A: Single-Layer Dual-Path Attention & C2 Compression ================= -->
+  <rect x="20" y="68" width="980" height="296" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="86" font-size="11.5" font-weight="700" fill="#1b4b8a" letter-spacing="0.04em">PART A · 单层双路注意力协同（SWA + CSA2 统一 Softmax）与 C2 门控压缩</text>
+
+  <!-- Input Hidden Card -->
+  <rect x="34" y="166" width="80" height="114" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1.2"/>
+  <text x="74" y="200" font-size="13" font-weight="700" fill="#1c2128" text-anchor="middle">输入 h</text>
+  <text x="74" y="220" font-size="11.5" font-weight="600" fill="#1b4b8a" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>5120 维</text>
+  <text x="74" y="242" font-size="10.5" fill="#59636e" text-anchor="middle">RMSNorm</text>
+  <text x="74" y="258" font-size="10.5" fill="#59636e" text-anchor="middle">后隐状态</text>
+
+  <!-- Branching Bus from Input h to 3 Parallel Tracks -->
+  <path d="M114 223 H128 V130 H143" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <path d="M128 208 H143" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <path d="M128 223 V304 H143" fill="none" stroke="#a15c07" stroke-width="1.5" marker-end="url(#arr-amber)"/>
+
+  <!-- Track 1 (Top): Q-LoRA -->
+  <rect x="145" y="96" width="166" height="68" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.1"/>
+  <text x="157" y="115" font-size="12" font-weight="700" fill="#1b4b8a">Q-LoRA 降维投影</text>
+  <text x="157" y="133" font-size="11" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>5120 → 1280 (Norm)</text>
+  <text x="157" y="151" font-size="10.5" font-weight="600" fill="#5638a3">同步分流索引器 Q (32×128)</text>
+
+  <path d="M311 130 H329" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <rect x="331" y="96" width="184" height="68" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.1"/>
+  <text x="343" y="115" font-size="12" font-weight="700" fill="#1b4b8a">多头 Q 升维 + RoPE</text>
+  <text x="343" y="133" font-size="11" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>1280 → 64 × 512 维</text>
+  <text x="343" y="151" font-size="10.5" fill="#59636e">448 潜维 + 64 维旋转位置编码</text>
+
+  <!-- Track 2 (Middle): SWA Local KV -->
+  <rect x="145" y="174" width="370" height="68" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.1"/>
+  <text x="157" y="194" font-size="12" font-weight="700" fill="#0d5e58">SWA 局部滑窗 KV (每层独立 · 窗宽 W = 128)</text>
+  <text x="157" y="212" font-size="11" fill="#1c2128">5120 → 单共享 KV 头 512 维 (448 潜维 + 64 同层 RoPE)</text>
+  <text x="157" y="230" font-size="10.5" font-weight="600" fill="#0d5e58">MXFP8 (per-32) = 528 B/tok · 纯 SWA 层用 Base (10K)</text>
+
+  <!-- Track 3 (Bottom): CSA2 C2 Compression + FP4 KV -->
+  <rect x="145" y="252" width="212" height="100" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="157" y="271" font-size="12" font-weight="700" fill="#854b05">C2 (2:1) 逐通道软门控压缩</text>
+  <text x="157" y="289" font-size="11" fill="#1c2128">Encoder: A &amp; Gate 双投影 (BF16)</text>
+  <text x="157" y="307" font-size="10.5" font-weight="600" fill="#854b05" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>c̃ = Σ softmax(g)·a (FP32)</text>
+  <text x="157" y="325" font-size="10.5" fill="#59636e">每 2 连续 token 融合为 1 个压缩态</text>
+  <text x="157" y="342" font-size="10.5" font-weight="600" fill="#5638a3">Decoder (L20): C1 (1:1) 仅 A 投影</text>
+
+  <path d="M357 302 H374" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+
+  <rect x="376" y="252" width="139" height="100" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="387" y="271" font-size="12" font-weight="700" fill="#0d5e58">CSA2 全局主 KV</text>
+  <text x="387" y="289" font-size="11" fill="#1c2128">Norm + 16× YaRN</text>
+  <text x="387" y="307" font-size="11" fill="#1c2128">FP4 (per-16 E4M3)</text>
+  <text x="387" y="325" font-size="11.5" font-weight="700" fill="#0d5e58">288 B/槽位</text>
+  <text x="387" y="342" font-size="10" font-weight="600" fill="#5638a3">RoPE 前馈 Index-K</text>
+
+  <!-- Arrows into Unified Softmax Core -->
+  <path d="M515 130 H540" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <path d="M515 208 H540" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+  <path d="M515 302 H540" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+
+  <!-- Unified Dual-Path Attention Core -->
+  <rect x="542" y="102" width="214" height="244" rx="8" fill="#ffffff" stroke="#245da6" stroke-width="1.4"/>
+  <text x="649" y="124" font-size="13" font-weight="700" fill="#1b4b8a" text-anchor="middle">双路统一 Softmax 注意力</text>
+  <text x="649" y="141" font-size="10.5" fill="#59636e" text-anchor="middle">64 查询头 × 单共享 512 维 KV</text>
+
+  <!-- Concatenated Keys visual bar -->
+  <rect x="554" y="152" width="60" height="44" rx="5" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.1"/>
+  <text x="584" y="170" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">SWA</text>
+  <text x="584" y="186" font-size="10.5" fill="#0d5e58" text-anchor="middle">128</text>
+
+  <rect x="618" y="152" width="76" height="44" rx="5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.1"/>
+  <text x="656" y="170" font-size="11" font-weight="700" fill="#5638a3" text-anchor="middle">CSA2</text>
+  <text x="656" y="186" font-size="10.5" fill="#5638a3" text-anchor="middle">Top-512</text>
+
+  <rect x="698" y="152" width="46" height="44" rx="5" fill="#fceeed" stroke="#b42318" stroke-width="1.1"/>
+  <text x="721" y="170" font-size="10.5" font-weight="700" fill="#911c13" text-anchor="middle">Sink</text>
+  <text x="721" y="186" font-size="10" fill="#911c13" text-anchor="middle">FP32</text>
+
+  <text x="649" y="214" font-size="11" font-weight="600" fill="#1c2128" text-anchor="middle">单次归一化竞争 (640 键 + 1 Sink)</text>
+  <line x1="556" y1="226" x2="742" y2="226" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- Conjugate RoPE on Value sub-box -->
+  <rect x="554" y="236" width="190" height="98" rx="6" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.1"/>
+  <text x="649" y="256" font-size="12" font-weight="700" fill="#5638a3" text-anchor="middle">Value 共轭 RoPE 校准</text>
+  <text x="649" y="276" font-size="11" font-weight="600" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>R(−p_i) Σ α_ij R(p_j) v_j</text>
+  <text x="649" y="294" font-size="11" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>= Σ α_ij R(p_j − p_i) v_j</text>
+  <text x="649" y="314" font-size="10" fill="#59636e" text-anchor="middle">消除单向量共享 KV 尾部 64 维</text>
+  <text x="649" y="327" font-size="10" fill="#59636e" text-anchor="middle">绝对位置旋转 · 恢复相对位置不变性</text>
+
+  <!-- Arrow Core -> Grouped O-LoRA -->
+  <path d="M756 224 H780" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <!-- Grouped O-LoRA Output Block -->
+  <rect x="782" y="148" width="204" height="152" rx="8" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="884" y="170" font-size="12.5" font-weight="700" fill="#1b4b8a" text-anchor="middle">分组低秩输出 (O-LoRA)</text>
+
+  <rect x="794" y="182" width="180" height="44" rx="6" fill="#ffffff" stroke="#245da6" stroke-width="1"/>
+  <text x="884" y="200" font-size="11.5" font-weight="700" fill="#1b4b8a" text-anchor="middle">8 组分组降维投影</text>
+  <text x="884" y="217" font-size="10.5" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>8 × (4096 → 1024) = 8,192</text>
+
+  <path d="M884 226 V243" fill="none" stroke="#245da6" stroke-width="1.4" marker-end="url(#arr-blue)"/>
+
+  <rect x="794" y="245" width="180" height="44" rx="6" fill="#ffffff" stroke="#245da6" stroke-width="1"/>
+  <text x="884" y="263" font-size="11.5" font-weight="700" fill="#1b4b8a" text-anchor="middle">输出投影 W_o (MXFP8)</text>
+  <text x="884" y="280" font-size="10.5" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>8,192 → 5120 残差增量</text>
+
+  <!-- ================= PART B: Cross-Layer CSA2 Three Modes & Hierarchical Sparse Indexer ================= -->
+  <rect x="20" y="376" width="980" height="370" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="394" font-size="11.5" font-weight="700" fill="#5638a3" letter-spacing="0.04em">PART B · 跨层 CSA2 三模式 (FULL / REINDEX / REUSE) · 层级稀疏索引级联 · 890 B/TOK 账本</text>
+
+  <!-- Row B1: 40-Layer Cross-Layer Sharing Map -->
+  <rect x="34" y="404" width="952" height="136" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="48" y="423" font-size="12" font-weight="700" fill="#1c2128">40 层主干跨层共享拓扑 (L0–L39)</text>
+
+  <!-- Inline mode legend (generously spaced, zero collision with swatches) -->
+  <rect x="272" y="411" width="11" height="11" rx="2.5" fill="#e9edf2" stroke="#8b949e" stroke-width="1"/>
+  <text x="288" y="421" font-size="10.5" fill="#59636e">纯 SWA (L0–1)</text>
+
+  <rect x="380" y="411" width="11" height="11" rx="2.5" fill="#0f766e"/>
+  <text x="396" y="421" font-size="10.5" font-weight="600" fill="#0d5e58">Full: KV+Index+TopK (L2,8,14,20)</text>
+
+  <rect x="612" y="411" width="11" height="11" rx="2.5" fill="#6d4bc4"/>
+  <text x="628" y="421" font-size="10.5" font-weight="600" fill="#5638a3">Reindex: 重算 TopK (L24,28,32,36)</text>
+
+  <rect x="850" y="411" width="11" height="11" rx="2.5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="866" y="421" font-size="10.5" fill="#59636e">Reuse (复用 KV/TopK)</text>
+
+  <!-- 40-Layer Strip (x starts at 48, pitch=23, cell width=21, height=26, y=444..470) -->
+  <!-- L0, L1: Pure SWA -->
+  <rect x="48" y="444" width="21" height="26" rx="4" fill="#e9edf2" stroke="#8b949e" stroke-width="1"/><text x="58.5" y="461" font-size="9.5" font-weight="600" fill="#59636e" text-anchor="middle">0</text>
+  <rect x="71" y="444" width="21" height="26" rx="4" fill="#e9edf2" stroke="#8b949e" stroke-width="1"/><text x="81.5" y="461" font-size="9.5" font-weight="600" fill="#59636e" text-anchor="middle">1</text>
+
+  <!-- L2: Full (Encoder C2) -->
+  <rect x="94" y="444" width="21" height="26" rx="4" fill="#0f766e"/><text x="104.5" y="461" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+  <!-- L3-L7: Reuse (Encoder C2) -->
+  <rect x="117" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="127.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">3</text>
+  <rect x="140" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="150.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">4</text>
+  <rect x="163" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="173.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">5</text>
+  <rect x="186" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="196.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">6</text>
+  <rect x="209" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="219.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">7</text>
+
+  <!-- L8: Full -->
+  <rect x="232" y="444" width="21" height="26" rx="4" fill="#0f766e"/><text x="242.5" y="461" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle">8</text>
+  <!-- L9-L13: Reuse -->
+  <rect x="255" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="265.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">9</text>
+  <rect x="278" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="288.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">10</text>
+  <rect x="301" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="311.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">11</text>
+  <rect x="324" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="334.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">12</text>
+  <rect x="347" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="357.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">13</text>
+
+  <!-- L14: Full -->
+  <rect x="370" y="444" width="21" height="26" rx="4" fill="#0f766e"/><text x="380.5" y="461" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle">14</text>
+  <!-- L15-L19: Reuse -->
+  <rect x="393" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="403.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">15</text>
+  <rect x="416" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="426.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">16</text>
+  <rect x="439" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="449.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">17</text>
+  <rect x="462" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="472.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">18</text>
+  <rect x="485" y="444" width="21" height="26" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/><text x="495.5" y="461" font-size="9.5" fill="#0d5e58" text-anchor="middle">19</text>
+
+  <!-- CED Boundary Divider between L19 (ends 506) and L20 (starts 514) -->
+  <line x1="510" y1="436" x2="510" y2="478" stroke="#b42318" stroke-width="1.8" stroke-dasharray="3 2"/>
+  <rect x="482" y="427" width="56" height="14" rx="7" fill="#fceeed" stroke="#b42318" stroke-width="0.9"/>
+  <text x="510" y="437.5" font-size="9" font-weight="700" fill="#911c13" text-anchor="middle">CED 边界</text>
+
+  <!-- L20: Full + Candidate Source (offset +6px for clean CED divider gap: starts x=514, pitch=23) -->
+  <rect x="514" y="444" width="21" height="26" rx="4" fill="#0f766e" stroke="#b42318" stroke-width="1.6"/><text x="524.5" y="461" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle">20</text>
+  <!-- L21-L23: Reuse -->
+  <rect x="537" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="547.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">21</text>
+  <rect x="560" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="570.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">22</text>
+  <rect x="583" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="593.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">23</text>
+
+  <!-- L24: Reindex -->
+  <rect x="606" y="444" width="21" height="26" rx="4" fill="#6d4bc4"/><text x="616.5" y="461" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle">24</text>
+  <!-- L25-L27: Reuse -->
+  <rect x="629" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="639.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">25</text>
+  <rect x="652" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="662.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">26</text>
+  <rect x="675" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="685.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">27</text>
+
+  <!-- L28: Reindex -->
+  <rect x="698" y="444" width="21" height="26" rx="4" fill="#6d4bc4"/><text x="708.5" y="461" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle">28</text>
+  <!-- L29-L31: Reuse -->
+  <rect x="721" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="731.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">29</text>
+  <rect x="744" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="754.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">30</text>
+  <rect x="767" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="777.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">31</text>
+
+  <!-- L32: Reindex -->
+  <rect x="790" y="444" width="21" height="26" rx="4" fill="#6d4bc4"/><text x="800.5" y="461" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle">32</text>
+  <!-- L33-L35: Reuse -->
+  <rect x="813" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="823.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">33</text>
+  <rect x="836" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="846.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">34</text>
+  <rect x="859" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="869.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">35</text>
+
+  <!-- L36: Reindex -->
+  <rect x="882" y="444" width="21" height="26" rx="4" fill="#6d4bc4"/><text x="892.5" y="461" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle">36</text>
+  <!-- L37-L39: Reuse -->
+  <rect x="905" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="915.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">37</text>
+  <rect x="928" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="938.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">38</text>
+  <rect x="951" y="444" width="21" height="26" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="0.9"/><text x="961.5" y="461" font-size="9.5" fill="#5638a3" text-anchor="middle">39</text>
+
+  <!-- Segment Bracket Captions under 40L strip -->
+  <path d="M48 475 V480 H92 V475" fill="none" stroke="#8b949e" stroke-width="1"/>
+  <text x="70" y="493" font-size="10" fill="#59636e" text-anchor="middle">纯 SWA</text>
+
+  <path d="M94 475 V480 H506 V475" fill="none" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="300" y="493" font-size="10.5" font-weight="600" fill="#0d5e58" text-anchor="middle">Encoder C2 (2:1) · 每 6 层 1 组 Full 源 (L2, L8, L14)</text>
+
+  <path d="M514 475 V480 H972 V475" fill="none" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="743" y="493" font-size="10.5" font-weight="600" fill="#5638a3" text-anchor="middle">Decoder C1 (1:1) · 全共享 L20 KV · 每 4 层 Reindex (L24, L28, L32, L36)</text>
+
+  <!-- Nesting Invariant Bar -->
+  <rect x="48" y="504" width="924" height="26" rx="6" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="510" y="521" font-size="11.5" font-weight="700" fill="#0d5e58" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>嵌套细化不变量:  S_KV = {2, 8, 14, 20}  ⊆  S_index-K = {2, 8, 14, 20}  ⊆  S_index-topk = {2, 8, 14, 20, 24, 28, 32, 36}</text>
+
+  <!-- Row B2 Left: Hierarchical Sparse Indexer Cascade -->
+  <rect x="34" y="550" width="664" height="184" rx="7" fill="#ffffff" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="48" y="570" font-size="12.5" font-weight="700" fill="#5638a3">L20 层级稀疏索引级联（解码器后段 64× 剪枝，免扫描百万全上下文）</text>
+
+  <!-- MQA Score Formula Strip -->
+  <rect x="48" y="579" width="636" height="24" rx="6" fill="#f3effd" stroke="#d5c6f7" stroke-width="1"/>
+  <text x="366" y="595" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle">FP4 MQA 检索打分 (32 头 × 128 维, MXFP4 68 B/tok):   <tspan font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-weight="700">Score(q, k) = Σ_h w_h · ReLU(q_h^T k)</tspan></text>
+
+  <!-- 4-Step Cascade Cards (y=612..702, h=90) -->
+  <!-- Step 1 -->
+  <rect x="48" y="612" width="134" height="90" rx="6" fill="#edf4fc" stroke="#245da6" stroke-width="1.1"/>
+  <text x="115" y="631" font-size="11.5" font-weight="700" fill="#1b4b8a" text-anchor="middle">1M 全量上下文</text>
+  <text x="115" y="649" font-size="10.5" fill="#1c2128" text-anchor="middle">L20 唯一全序列扫描</text>
+  <text x="115" y="667" font-size="10.5" fill="#59636e" text-anchor="middle">FP4 MQA 粗排打分</text>
+  <text x="115" y="688" font-size="11" font-weight="700" fill="#1b4b8a" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>1,048,576 tok</text>
+
+  <path d="M182 657 H202" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <!-- Step 2 -->
+  <rect x="204" y="612" width="144" height="90" rx="6" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.1"/>
+  <text x="276" y="631" font-size="11.5" font-weight="700" fill="#854b05" text-anchor="middle">8-tok 块 Max-Pool</text>
+  <text x="276" y="649" font-size="10.5" fill="#1c2128" text-anchor="middle">连续 8 键取块内最大值</text>
+  <text x="276" y="667" font-size="10.5" fill="#854b05" text-anchor="middle">末块置 +∞ 保最新近邻</text>
+  <text x="276" y="688" font-size="11" font-weight="700" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>→ 131,072 块</text>
+
+  <path d="M348 657 H368" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <!-- Step 3 -->
+  <rect x="370" y="612" width="154" height="90" rx="6" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="447" y="631" font-size="11.5" font-weight="700" fill="#5638a3" text-anchor="middle">2,048 候选块 (16K)</text>
+  <text x="447" y="649" font-size="10.5" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>2,048 × 8 = 16,384 tok</text>
+  <text x="447" y="667" font-size="10.5" fill="#59636e" text-anchor="middle">跨层共享给 L24/28/32/36</text>
+  <text x="447" y="688" font-size="11" font-weight="700" fill="#5638a3" text-anchor="middle">64× 候选空间剪枝</text>
+
+  <path d="M524 657 H544" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+
+  <!-- Step 4 -->
+  <rect x="546" y="612" width="138" height="90" rx="6" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="615" y="631" font-size="11.5" font-weight="700" fill="#0d5e58" text-anchor="middle">精细 Top-512</text>
+  <text x="615" y="649" font-size="10.5" fill="#1c2128" text-anchor="middle">仅对 16K 候选精算打分</text>
+  <text x="615" y="667" font-size="10.5" fill="#0d5e58" text-anchor="middle">开销恒定 O(1) · 无关 L</text>
+  <text x="615" y="688" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">直供 CSA2 注意力</text>
+
+  <text x="48" y="722" font-size="10" fill="#59636e">注: Encoder (L2/8/14) 直接在 C2 半长序列选 Top-512；Decoder L20 选本段 Top-512 并产出 16K 候选块供 L24/28/32/36 精细重排</text>
+
+  <!-- Row B2 Right: 890 B/tok Breakdown Box -->
+  <rect x="708" y="550" width="278" height="184" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.3"/>
+  <text x="722" y="570" font-size="12.5" font-weight="700" fill="#0d5e58">全局 KV 存储账本 (890 B/tok)</text>
+
+  <rect x="720" y="579" width="254" height="110" rx="6" fill="#ffffff" stroke="#b8dcd7" stroke-width="1"/>
+
+  <text x="731" y="596" font-size="11" font-weight="700" fill="#1b4b8a">Encoder (L2, L8, L14 · C2 2:1 压缩)</text>
+  <text x="731" y="612" font-size="10.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>3 × (144 + 34) = <tspan font-weight="700" fill="#0d5e58">534 B/tok</tspan></text>
+  <text x="731" y="625" font-size="9.5" fill="#59636e">主 KV 288/2=144 B · Index-K 68/2=34 B</text>
+
+  <line x1="731" y1="633" x2="963" y2="633" stroke="#e2ecea" stroke-width="1"/>
+
+  <text x="731" y="649" font-size="11" font-weight="700" fill="#5638a3">Decoder (L20 · C1 全 20 层共享)</text>
+  <text x="731" y="665" font-size="10.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>1 × (288 + 68) = <tspan font-weight="700" fill="#0d5e58">356 B/tok</tspan></text>
+  <text x="731" y="680" font-size="9.5" fill="#59636e">对比 40L BF16 MLA: 40,960 B/tok</text>
+
+  <!-- Highlight Total Bar -->
+  <rect x="720" y="696" width="254" height="29" rx="6" fill="#0f766e"/>
+  <text x="847" y="715" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">534 + 356 = 890 B/tok (46× 压缩)</text>
+</svg>

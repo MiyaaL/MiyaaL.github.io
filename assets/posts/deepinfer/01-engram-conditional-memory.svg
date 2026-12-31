@@ -1,0 +1,293 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="910" viewBox="0 0 1000 728" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">Engram 条件记忆算法全流程（L1 与 L14 静态知识外挂）</title>
+  <desc id="d">展示 Engram 条件记忆在 L1 与 L14 的四个算法阶段：阶段一将 129,280 原始词表经 NFKC、NFD、去重音、小写化与空白折叠压缩至 99,092，图像 token 映为哨兵 -1 跳过查表；阶段二以滑窗提取 2/3/4-gram 经每阶 8 头共 24 张全局互异质数子表完成 O(1) 查表（L1 共 384,006,168 行、L14 共 384,016,682 行，合计约 196B 参数），拼出 6144 维静态嵌入；阶段三投影出共享 Value 与四路 Keys 并与四流 mHC 隐藏态执行 RMSNorm 点积门控；阶段四将门控记忆原地注入四流残差（图像屏蔽置 0），底部阐明 L1/L14 位于 L20 之前以兼容编码器-解码器截断并掩盖查表延迟。</desc>
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#a15c07"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1000" height="728" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="29" font-size="15.5" font-weight="700" fill="#1c2128">Engram 条件记忆算法全流程（L1 &amp; L14）</text>
+  <text x="24" y="49" font-size="12" fill="#59636e">词表语义压缩 → 多阶多头质数 N-gram O(1) 查表 → 上下文感知 RMSNorm 门控 → 四流 mHC 残差注入</text>
+
+  <!-- Legend Pills -->
+  <rect x="596" y="13" width="90" height="22" rx="11" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="641" y="28" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">词表压缩</text>
+  <rect x="694" y="13" width="98" height="22" rx="11" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="743" y="28" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">质数哈希表</text>
+  <rect x="800" y="13" width="88" height="22" rx="11" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="844" y="28" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle">门控融合</text>
+  <rect x="896" y="13" width="84" height="22" rx="11" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="938" y="28" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">残差注入</text>
+
+  <rect x="782" y="39" width="198" height="20" rx="10" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="881" y="53" font-size="10.5" font-weight="600" fill="#911c13" text-anchor="middle">图像哨兵 (-1) 旁路与零屏蔽</text>
+
+  <line x1="20" y1="67" x2="980" y2="67" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- ==================== ROW 1: STEP 1 & STEP 2 ==================== -->
+
+  <!-- STEP 1: Vocabulary Semantic Compression (x=20..414, y=76..318) -->
+  <rect x="20" y="76" width="394" height="242" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="96" font-size="12" font-weight="700" fill="#1b4b8a">1 · 词表语义压缩 (Vocabulary Compression)</text>
+
+  <!-- Raw Token Input -->
+  <rect x="34" y="108" width="150" height="44" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="109" y="127" font-size="12" font-weight="700" fill="#1b4b8a" text-anchor="middle">原始 Token ID</text>
+  <text x="109" y="143" font-size="11" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>V = 129,280</text>
+
+  <!-- Arrow down to normalization chain -->
+  <path d="M109 152 V170" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <!-- Normalization pipeline box -->
+  <rect x="34" y="172" width="366" height="72" rx="7" fill="#ffffff" stroke="#245da6" stroke-width="1.1"/>
+  <text x="46" y="191" font-size="11" font-weight="700" fill="#1b4b8a">文本 Token 规范化流水线（合并大小写 / 重音 / 空白等价词）</text>
+
+  <!-- 5 clean pipeline pills with comfortable padding -->
+  <rect x="44" y="200" width="48" height="24" rx="5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="68" y="216" font-size="10" font-weight="600" fill="#1b4b8a" text-anchor="middle">NFKC</text>
+  <path d="M92 212 H101" fill="none" stroke="#59636e" stroke-width="1.2" marker-end="url(#arr-gray)"/>
+
+  <rect x="103" y="200" width="42" height="24" rx="5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="124" y="216" font-size="10" font-weight="600" fill="#1b4b8a" text-anchor="middle">NFD</text>
+  <path d="M145 212 H154" fill="none" stroke="#59636e" stroke-width="1.2" marker-end="url(#arr-gray)"/>
+
+  <rect x="156" y="200" width="84" height="24" rx="5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="198" y="216" font-size="10" font-weight="600" fill="#1b4b8a" text-anchor="middle">StripAccents</text>
+  <path d="M240 212 H249" fill="none" stroke="#59636e" stroke-width="1.2" marker-end="url(#arr-gray)"/>
+
+  <rect x="251" y="200" width="70" height="24" rx="5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="286" y="216" font-size="10" font-weight="600" fill="#1b4b8a" text-anchor="middle">Lowercase</text>
+  <path d="M321 212 H330" fill="none" stroke="#59636e" stroke-width="1.2" marker-end="url(#arr-gray)"/>
+
+  <rect x="332" y="200" width="58" height="24" rx="5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="361" y="216" font-size="10" font-weight="600" fill="#1b4b8a" text-anchor="middle">空白折叠</text>
+
+  <text x="46" y="237" font-size="10" fill="#59636e">无效 UTF-8 字节片保留原始拼写以防碰撞 · 查表 O(1) 映射</text>
+
+  <!-- Image Sentinel Bypass -->
+  <path d="M184 130 H212" fill="none" stroke="#b42318" stroke-width="1.4" stroke-dasharray="4 2" marker-end="url(#arr-red)"/>
+  <rect x="214" y="108" width="186" height="44" rx="7" fill="#fceeed" stroke="#b42318" stroke-width="1.1"/>
+  <text x="307" y="126" font-size="11.5" font-weight="700" fill="#911c13" text-anchor="middle">图像 Token → 哨兵 (-1)</text>
+  <text x="307" y="143" font-size="10.5" fill="#911c13" text-anchor="middle">跳过哈希查表与残差门控</text>
+
+  <!-- Output Compressed ID -->
+  <path d="M217 244 V258" fill="none" stroke="#245da6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <rect x="34" y="260" width="366" height="46" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.3"/>
+  <text x="217" y="280" font-size="12" font-weight="700" fill="#1b4b8a" text-anchor="middle">压缩词表 ID：129,280 → 99,092（缩减 23.3%）</text>
+  <text x="217" y="297" font-size="11" fill="#59636e" text-anchor="middle">语义等价词共享同一哈希桶，显著提升 N-gram 命中率</text>
+
+  <!-- Connector Step 1 -> Step 2 -->
+  <path d="M414 197 H436" fill="none" stroke="#a15c07" stroke-width="1.8" marker-end="url(#arr-amber)"/>
+
+  <!-- STEP 2: Multi-Order Multi-Head Prime N-gram Hashing (x=438..980, y=76..318) -->
+  <rect x="438" y="76" width="542" height="242" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="452" y="96" font-size="12" font-weight="700" fill="#854b05">2 · 多阶多头质数 N-gram 哈希检索 (O(1) Lookup)</text>
+  <text x="966" y="96" font-size="11" fill="#59636e" text-anchor="end">3 阶 × 8 头 = 24 张子表 / 层</text>
+
+  <!-- Left sub-column in Step 2 (x=452..686, width=234) -->
+  <rect x="452" y="108" width="234" height="44" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="462" y="123" font-size="10.5" font-weight="600" fill="#59636e">滑窗上下文 (位置 t)：</text>
+  <rect x="462" y="129" width="48" height="18" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="486" y="141" font-size="10.5" fill="#1b4b8a" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>c<tspan dy="2" font-size="7.5">t−3</tspan></text>
+  <rect x="515" y="129" width="48" height="18" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="539" y="141" font-size="10.5" fill="#1b4b8a" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>c<tspan dy="2" font-size="7.5">t−2</tspan></text>
+  <rect x="568" y="129" width="48" height="18" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="592" y="141" font-size="10.5" fill="#1b4b8a" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>c<tspan dy="2" font-size="7.5">t−1</tspan></text>
+  <rect x="621" y="129" width="54" height="18" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.1"/>
+  <text x="648" y="141" font-size="10.5" font-weight="700" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>c<tspan dy="2" font-size="7.5">t</tspan></text>
+
+  <!-- 3 N-gram order cards -->
+  <rect x="452" y="160" width="234" height="32" rx="6" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="464" y="180" font-size="11.5" font-weight="700" fill="#854b05">2-gram</text>
+  <text x="520" y="180" font-size="11" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>(c<tspan dy="2" font-size="8">t−1</tspan><tspan dy="-2">, c</tspan><tspan dy="2" font-size="8">t</tspan><tspan dy="-2">)</tspan></text>
+  <text x="674" y="180" font-size="11" font-weight="600" fill="#854b05" text-anchor="end">× 8 头</text>
+
+  <rect x="452" y="198" width="234" height="32" rx="6" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="464" y="218" font-size="11.5" font-weight="700" fill="#854b05">3-gram</text>
+  <text x="520" y="218" font-size="11" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>(c<tspan dy="2" font-size="8">t−2</tspan><tspan dy="-2">..c</tspan><tspan dy="2" font-size="8">t</tspan><tspan dy="-2">)</tspan></text>
+  <text x="674" y="218" font-size="11" font-weight="600" fill="#854b05" text-anchor="end">× 8 头</text>
+
+  <rect x="452" y="236" width="234" height="32" rx="6" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="464" y="256" font-size="11.5" font-weight="700" fill="#854b05">4-gram</text>
+  <text x="520" y="256" font-size="11" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>(c<tspan dy="2" font-size="8">t−3</tspan><tspan dy="-2">..c</tspan><tspan dy="2" font-size="8">t</tspan><tspan dy="-2">)</tspan></text>
+  <text x="674" y="256" font-size="11" font-weight="600" fill="#854b05" text-anchor="end">× 8 头</text>
+
+  <!-- Hash formula pill (234px wide, exact rolling XOR + prime mod) -->
+  <rect x="452" y="274" width="234" height="32" rx="6" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="569" y="294" font-size="10.2" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>idx = (⊕ c<tspan dy="2" font-size="7.5">t−s</tspan><tspan dy="-2">·m</tspan><tspan dy="2" font-size="7.5">l,s</tspan><tspan dy="-2">) mod P</tspan><tspan dy="2" font-size="7.5">l,n,h</tspan></text>
+
+  <!-- Arrow from N-gram orders to Prime Table Box -->
+  <path d="M686 214 H706" fill="none" stroke="#a15c07" stroke-width="1.6" marker-end="url(#arr-amber)"/>
+
+  <!-- Right sub-box: Prime Tables & 6144-dim Output -->
+  <rect x="708" y="108" width="258" height="130" rx="7" fill="#ffffff" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="722" y="128" font-size="12" font-weight="700" fill="#854b05">全局互异质数分桶大表</text>
+  <text x="722" y="147" font-size="10.8" fill="#59636e">48 个不重复质数桶 (≥1.6×10⁷) 防多头碰撞</text>
+  <line x1="720" y1="156" x2="954" y2="156" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="722" y="175" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>• L1:  384,006,168 行</text>
+  <text x="722" y="194" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>• L14: 384,016,682 行</text>
+  <text x="722" y="213" font-size="11.5" font-weight="700" fill="#854b05">两层合计 ~196B 参数 (d<tspan dy="2" font-size="8">h</tspan><tspan dy="-2"> = 256)</tspan></text>
+  <text x="722" y="230" font-size="10.5" fill="#59636e">纯查表无矩阵乘，可卸载至主机内存</text>
+
+  <!-- Down arrow inside Step 2 to e_t output -->
+  <path d="M837 238 V254" fill="none" stroke="#a15c07" stroke-width="1.6" marker-end="url(#arr-amber)"/>
+
+  <!-- Output Static Embedding e_t -->
+  <rect x="708" y="256" width="258" height="50" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.4"/>
+  <text x="837" y="277" font-size="12.5" font-weight="700" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>静态记忆嵌入 e<tspan dy="2.5" font-size="8.5">t</tspan><tspan dy="-2.5"> ∈ ℝ⁶¹⁴⁴</tspan></text>
+  <text x="837" y="295" font-size="11" fill="#59636e" text-anchor="middle">24 头 × 256 维直接拼接 · O(1) 检索</text>
+
+  <!-- Clean routed connector from Step 2 (e_t) down to Step 3 -->
+  <path d="M837 318 V332 H112 V346" fill="none" stroke="#6d4bc4" stroke-width="1.8" marker-end="url(#arr-purple)"/>
+  <rect x="410" y="322" width="188" height="20" rx="10" fill="#ffffff" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="504" y="336" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle">静态嵌入 e<tspan dy="2" font-size="8">t</tspan><tspan dy="-2"> ∈ ℝ⁶¹⁴⁴ 传入投影</tspan></text>
+
+  <!-- ==================== ROW 2: STEP 3 & STEP 4 ==================== -->
+
+  <!-- STEP 3: Projection & Context-Aware Gating (x=20..582, width=562, y=348..576) -->
+  <rect x="20" y="348" width="562" height="228" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="368" font-size="12" font-weight="700" fill="#5638a3">3 · 线性投影与上下文感知门控 (Projection &amp; Context-Aware Gating)</text>
+
+  <!-- Linear Projection Card (x=34..194, width=160) -->
+  <rect x="34" y="380" width="160" height="182" rx="7" fill="#ffffff" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="114" y="400" font-size="12" font-weight="700" fill="#5638a3" text-anchor="middle">融合线性投影</text>
+  <text x="114" y="417" font-size="10.5" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>6144 → 5 × 5120</text>
+  <line x1="46" y1="427" x2="182" y2="427" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- Shared Value -->
+  <rect x="44" y="438" width="140" height="44" rx="6" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.1"/>
+  <text x="114" y="457" font-size="11.5" font-weight="700" fill="#0d5e58" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>Value V ∈ ℝ⁵¹²⁰</text>
+  <text x="114" y="474" font-size="10.5" fill="#59636e" text-anchor="middle">4 流共享记忆内容</text>
+
+  <!-- 4-Stream Keys -->
+  <rect x="44" y="492" width="140" height="58" rx="6" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.1"/>
+  <text x="114" y="512" font-size="11.5" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>Keys K₁..K₄</text>
+  <text x="114" y="529" font-size="10.5" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>∈ ℝ⁴ˣ⁵¹²⁰</text>
+  <text x="114" y="544" font-size="10.5" fill="#59636e" text-anchor="middle">各残差流独立门控键</text>
+
+  <!-- Arrow from K_1..K_4 to Context Gate -->
+  <path d="M194 521 H218" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <!-- Context-Aware Gate Box (x=220..568, width=348 -> generous padding for formula!) -->
+  <rect x="220" y="380" width="348" height="182" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.3"/>
+  <text x="234" y="400" font-size="12" font-weight="700" fill="#5638a3">四流上下文门控计算 (c = 1, 2, 3, 4)</text>
+
+  <!-- Input H_1..H_4 strip -->
+  <rect x="234" y="410" width="320" height="30" rx="6" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="394" y="429" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>当前 4 流 mHC 隐态 H₁..H₄ ∈ ℝ⁴ˣ⁵¹²⁰ (Query)</text>
+
+  <!-- Formula box (exact RMSNorm scaled dot product + signed-sqrt gate, width=320) -->
+  <rect x="234" y="446" width="320" height="58" rx="6" fill="#ffffff" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="394" y="465" font-size="10.8" font-weight="700" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>s<tspan dy="2" font-size="7.5">c</tspan><tspan dy="-2"> = RMSNorm(H</tspan><tspan dy="2" font-size="7.5">c</tspan><tspan dy="-2">)ᵀ·RMSNorm(K</tspan><tspan dy="2" font-size="7.5">c</tspan><tspan dy="-2">) / √d</tspan></text>
+  <text x="394" y="484" font-size="10.8" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>g<tspan dy="2" font-size="7.5">c</tspan><tspan dy="-2"> = σ( sign(s</tspan><tspan dy="2" font-size="7.5">c</tspan><tspan dy="-2">)·√max(|s</tspan><tspan dy="2" font-size="7.5">c</tspan><tspan dy="-2">|, ε) )</tspan></text>
+  <text x="394" y="499" font-size="9.5" fill="#59636e" text-anchor="middle">d = 5120 · ε = 10⁻⁶ · 每流标量门控 g<tspan dy="1.5" font-size="7">c</tspan><tspan dy="-1.5"> ∈ (0, 1)</tspan></text>
+
+  <!-- Semantic explanation -->
+  <rect x="234" y="511" width="320" height="41" rx="6" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="246" y="528" font-size="10.8" fill="#1c2128"><tspan font-weight="700" fill="#5638a3">语境消歧：</tspan>静态 N-gram 与当前语境匹配时 g<tspan dy="2" font-size="7.5">c</tspan><tspan dy="-2"> → 1</tspan></text>
+  <text x="246" y="544" font-size="10.5" fill="#59636e">发生哈希碰撞或多义词语义冲突时 g<tspan dy="2" font-size="7.5">c</tspan><tspan dy="-2"> → 0 自动抑制噪声</tspan></text>
+
+  <!-- Connector Step 3 -> Step 4 -->
+  <path d="M582 468 H604" fill="none" stroke="#0f766e" stroke-width="1.8" marker-end="url(#arr-teal)"/>
+
+  <!-- STEP 4: Residual Injection (x=606..980, width=374, y=348..576) -->
+  <rect x="606" y="348" width="374" height="228" rx="10" fill="#f6f8fa" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="620" y="368" font-size="12" font-weight="700" fill="#0d5e58">4 · 四流残差注入与图像屏蔽 (Residual Injection)</text>
+
+  <!-- 4-Stream Injection Visual -->
+  <rect x="620" y="380" width="346" height="114" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="634" y="402" font-size="11" font-weight="700" fill="#0d5e58" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>H₁</text>
+  <line x1="656" y1="398" x2="736" y2="398" stroke="#0f766e" stroke-width="1.5"/>
+  <circle cx="746" cy="398" r="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="746" y="402" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">+</text>
+  <line x1="754" y1="398" x2="796" y2="398" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <text x="806" y="402" font-size="11" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>H'₁ = H₁ + m̄·g₁·V</text>
+
+  <text x="634" y="427" font-size="11" font-weight="700" fill="#0d5e58" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>H₂</text>
+  <line x1="656" y1="423" x2="736" y2="423" stroke="#0f766e" stroke-width="1.5"/>
+  <circle cx="746" cy="423" r="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="746" y="427" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">+</text>
+  <line x1="754" y1="423" x2="796" y2="423" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <text x="806" y="427" font-size="11" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>H'₂ = H₂ + m̄·g₂·V</text>
+
+  <text x="634" y="452" font-size="11" font-weight="700" fill="#0d5e58" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>H₃</text>
+  <line x1="656" y1="448" x2="736" y2="448" stroke="#0f766e" stroke-width="1.5"/>
+  <circle cx="746" cy="448" r="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="746" y="452" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">+</text>
+  <line x1="754" y1="448" x2="796" y2="448" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <text x="806" y="452" font-size="11" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>H'₃ = H₃ + m̄·g₃·V</text>
+
+  <text x="634" y="477" font-size="11" font-weight="700" fill="#0d5e58" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>H₄</text>
+  <line x1="656" y1="473" x2="736" y2="473" stroke="#0f766e" stroke-width="1.5"/>
+  <circle cx="746" cy="473" r="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="746" y="477" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">+</text>
+  <line x1="754" y1="473" x2="796" y2="473" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+  <text x="806" y="477" font-size="11" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>H'₄ = H₄ + m̄·g₄·V</text>
+
+  <!-- Image mask callout -->
+  <rect x="620" y="502" width="346" height="60" rx="7" fill="#fceeed" stroke="#b42318" stroke-width="1.1"/>
+  <text x="632" y="521" font-size="11.5" font-weight="700" fill="#911c13">多模态零屏蔽 (m̄ = 1 − m<tspan dy="2" font-size="8">img</tspan><tspan dy="-2">) 与注入时点</tspan></text>
+  <text x="632" y="539" font-size="10.8" fill="#1c2128">• 图像 token 强制 m̄ = 0，视觉特征免受文本 N-gram 干扰</text>
+  <text x="632" y="555" font-size="10.8" fill="#59636e">• 在 L1 / L14 注意力之前原地注入 4 流残差主干</text>
+
+  <!-- ==================== BOTTOM STRIP: LAYER PLACEMENT INSIGHT ==================== -->
+  <rect x="20" y="588" width="960" height="128" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="608" font-size="12" font-weight="700" fill="#1c2128">层放置洞察：为何 Engram 严格挂载在 L1 与 L14？</text>
+
+  <!-- Left Insight Box: Segmented 40-Layer Bar (ZERO overlap!) -->
+  <rect x="36" y="618" width="444" height="86" rx="7" fill="#ffffff" stroke="#245da6" stroke-width="1.1"/>
+  <text x="50" y="636" font-size="11.5" font-weight="700" fill="#1b4b8a">① 严格位于编码器半区 (L1, L14 &lt; L20) → 兼容 CED 架构</text>
+
+  <!-- Clean 6-segment 40-layer visual bar (x=50..466, total width=416) -->
+  <!-- Encoder half: x=50..268 (width=218) -->
+  <rect x="50" y="646" width="26" height="22" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="63" y="661" font-size="9.5" font-weight="600" fill="#1b4b8a" text-anchor="middle">L0</text>
+
+  <rect x="79" y="646" width="28" height="22" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="93" y="661" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">L1</text>
+
+  <rect x="110" y="646" width="66" height="22" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="143" y="661" font-size="9.5" font-weight="600" fill="#1b4b8a" text-anchor="middle">L2–L13</text>
+
+  <rect x="179" y="646" width="34" height="22" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.2"/>
+  <text x="196" y="661" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">L14</text>
+
+  <rect x="216" y="646" width="52" height="22" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="242" y="661" font-size="9.5" font-weight="600" fill="#1b4b8a" text-anchor="middle">L15–19</text>
+
+  <!-- Boundary divider line at L20 -->
+  <line x1="274" y1="643" x2="274" y2="671" stroke="#b42318" stroke-width="1.2" stroke-dasharray="3 2"/>
+
+  <!-- Consumer half: x=280..466 (width=186) -->
+  <rect x="280" y="646" width="186" height="22" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="373" y="661" font-size="10" font-weight="600" fill="#5638a3" text-anchor="middle">Consumer / Decoder (L20–L39)</text>
+
+  <text x="50" y="688" font-size="10.5" fill="#59636e">Encoder 半区全量完成查表注入，L20 截断压缩时无需跨边界重排记忆</text>
+
+  <!-- Right Insight Box: Latency Hiding & Semantic Hierarchy -->
+  <rect x="494" y="618" width="470" height="86" rx="7" fill="#ffffff" stroke="#a15c07" stroke-width="1.1"/>
+  <text x="508" y="636" font-size="11.5" font-weight="700" fill="#854b05">② 前序层计算掩盖查表延迟 + 浅/深层语义互补</text>
+  <text x="508" y="656" font-size="10.8" fill="#1c2128">• <tspan font-weight="700" fill="#854b05">L1（紧接 L0 后）</tspan>：由 L0 计算掩盖异步取数，尽早注入局部词法与实体</text>
+  <text x="508" y="674" font-size="10.8" fill="#1c2128">• <tspan font-weight="700" fill="#854b05">L14（Encoder 后段）</tspan>：由 L0–L13 十四层计算彻底掩盖主机内存拉取</text>
+  <text x="508" y="692" font-size="10.5" fill="#59636e">  借助深层聚合语义，让 RMSNorm 门控更精准地过滤碰撞与多义词噪声</text>
+</svg>

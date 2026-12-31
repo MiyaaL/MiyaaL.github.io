@@ -1,0 +1,353 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="965" viewBox="0 0 1000 772" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">DSpark 并行块草稿、一阶低秩 Markov 修正与置信度变长验证</title>
+  <desc id="d">展示 DSpark 投机解码的三阶段算法与调度架构：阶段一提取主模型 L37-L39 目标特征拼接投影并写入 3 层草稿 SWA 缓存，以 [golden_tok, noise×4] 单次前向通过 3 层纯 SWA 轻量 MoE（128 专家 Top-3 + 1 共享专家 + Shifted mHC）并行产出 5 路隐态与基础 logits；阶段二用秩 256 的一阶低秩 Markov 转移矩阵进行极轻 5 步串行修正采样，无需额外 Transformer 前向即可恢复相邻 token 连贯性；阶段三通过置信度预测头估计逐位接收率并计算累乘边际接收率 P_k，按批内全局排序在算力预算下截断低概率红尾，对比固定长度 5 与动态变长 (5, 2, 4, 1) 削减约 30% 验证 token 而保持约 3.2 平均接收长度。</desc>
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#a15c07"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1000" height="772" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="29" font-size="15.5" font-weight="700" fill="#1c2128">DSpark 并行块草稿、一阶低秩 Markov 修正与置信度变长验证</text>
+  <text x="24" y="49" font-size="12" fill="#59636e">单次块前向并行起草 K = 5 → 秩 256 低秩转移恢复连贯性 → 跨请求边际接收率全局排序动态裁剪验证尾</text>
+
+  <!-- Legend Pills -->
+  <rect x="614" y="12" width="84" height="22" rx="11" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="656" y="27" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">主模型特征</text>
+  <rect x="706" y="12" width="86" height="22" rx="11" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="749" y="27" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle">并行块草稿</text>
+  <rect x="800" y="12" width="86" height="22" rx="11" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="843" y="27" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle">Markov 修正</text>
+  <rect x="894" y="12" width="86" height="22" rx="11" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="937" y="27" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">变长验证</text>
+
+  <rect x="822" y="38" width="158" height="20" rx="10" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="901" y="52" font-size="10.5" font-weight="600" fill="#911c13" text-anchor="middle">低概率无效验证红尾</text>
+
+  <line x1="20" y1="67" x2="980" y2="67" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- ==================== STAGE 1: Parallel Block Drafting (y=76..270) ==================== -->
+  <rect x="20" y="76" width="960" height="194" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="96" font-size="12" font-weight="700" fill="#5638a3">1 · 半自回归并行块草稿 (Semi-Autoregressive Parallel Block Drafting · K = 5)</text>
+  <text x="964" y="96" font-size="11" fill="#59636e" text-anchor="end">单次前向起草 5 位草稿，消除 K 步串行延迟</text>
+
+  <!-- 1A: Main Model Target Features L37-L39 (width=252) -->
+  <rect x="36" y="108" width="252" height="148" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="50" y="127" font-size="12" font-weight="700" fill="#1b4b8a">主模型目标层特征 (L37–L39)</text>
+
+  <!-- 3 layer pills -->
+  <rect x="48" y="136" width="70" height="24" rx="5" fill="#ffffff" stroke="#245da6" stroke-width="1"/>
+  <text x="83" y="152" font-size="11" font-weight="700" fill="#1b4b8a" text-anchor="middle">L37 特征</text>
+  <rect x="126" y="136" width="70" height="24" rx="5" fill="#ffffff" stroke="#245da6" stroke-width="1"/>
+  <text x="161" y="152" font-size="11" font-weight="700" fill="#1b4b8a" text-anchor="middle">L38 特征</text>
+  <rect x="204" y="136" width="72" height="24" rx="5" fill="#ffffff" stroke="#245da6" stroke-width="1"/>
+  <text x="240" y="152" font-size="11" font-weight="700" fill="#1b4b8a" text-anchor="middle">L39 特征</text>
+
+  <path d="M162 160 V174" fill="none" stroke="#245da6" stroke-width="1.4" marker-end="url(#arr-blue)"/>
+  <rect x="48" y="176" width="228" height="28" rx="5" fill="#ffffff" stroke="#245da6" stroke-width="1"/>
+  <text x="162" y="194" font-size="11" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>Concat(3×5120) → 投影 5120</text>
+  <path d="M162 204 V216" fill="none" stroke="#245da6" stroke-width="1.4" marker-end="url(#arr-blue)"/>
+  <rect x="48" y="218" width="228" height="26" rx="5" fill="#ffffff" stroke="#245da6" stroke-width="1"/>
+  <text x="162" y="235" font-size="10.5" font-weight="600" fill="#1b4b8a" text-anchor="middle">写入 3 层 SWA KV 缓存 (W = 128)</text>
+
+  <!-- Arrow 1A -> 1B -->
+  <path d="M288 182 H308" fill="none" stroke="#245da6" stroke-width="1.7" marker-end="url(#arr-blue)"/>
+
+  <!-- 1B: Block Input + 3 Lightweight Draft Layers (width=424) -->
+  <rect x="310" y="108" width="424" height="148" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.5"/>
+  <text x="324" y="127" font-size="12" font-weight="700" fill="#5638a3">单次前向并行块推理 (1 Forward Pass · Block K = 5)</text>
+
+  <!-- 5-token block input strip -->
+  <text x="324" y="148" font-size="10.5" fill="#59636e">块输入：</text>
+  <rect x="370" y="135" width="78" height="22" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="1.1"/>
+  <text x="409" y="150" font-size="10.5" font-weight="700" fill="#1b4b8a" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>golden_tok</text>
+  <rect x="454" y="135" width="60" height="22" rx="4" fill="#ffffff" stroke="#6d4bc4" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="484" y="150" font-size="10.5" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>noise</text>
+  <rect x="520" y="135" width="60" height="22" rx="4" fill="#ffffff" stroke="#6d4bc4" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="550" y="150" font-size="10.5" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>noise</text>
+  <rect x="586" y="135" width="60" height="22" rx="4" fill="#ffffff" stroke="#6d4bc4" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="616" y="150" font-size="10.5" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>noise</text>
+  <rect x="652" y="135" width="68" height="22" rx="4" fill="#ffffff" stroke="#6d4bc4" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="686" y="150" font-size="10.5" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>noise</text>
+
+  <!-- 3 Lightweight Draft Layers box (3 clean short bullets, zero overflow) -->
+  <rect x="324" y="164" width="396" height="82" rx="6" fill="#ffffff" stroke="#6d4bc4" stroke-width="1.1"/>
+  <text x="336" y="182" font-size="11.5" font-weight="700" fill="#5638a3">3 × 轻量草稿层 (L40–L42 · 仅主干 3/40 深度)</text>
+  <text x="336" y="200" font-size="10.8" fill="#1c2128">• 纯滑窗注意力 SWA (W = 128) + 块内 5 位双向全注意力</text>
+  <text x="336" y="218" font-size="10.8" fill="#1c2128">• 轻量 MoE：128 路由专家 Top-3 激活 + 1 共享专家</text>
+  <text x="336" y="236" font-size="10.8" fill="#5638a3">• 统一采用四流 Single-Pass Shifted mHC 残差主干</text>
+
+  <!-- Arrow 1B -> 1C -->
+  <path d="M734 182 H754" fill="none" stroke="#6d4bc4" stroke-width="1.7" marker-end="url(#arr-purple)"/>
+
+  <!-- 1C: Parallel Hidden States & Base Logits (width=208) -->
+  <rect x="756" y="108" width="208" height="148" rx="7" fill="#ffffff" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="860" y="127" font-size="12" font-weight="700" fill="#5638a3" text-anchor="middle">一次前向产出 5 路基础输出</text>
+  <line x1="768" y1="136" x2="952" y2="136" stroke="#dfe3e8" stroke-width="1"/>
+
+  <rect x="768" y="146" width="184" height="44" rx="6" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="860" y="165" font-size="11.5" font-weight="700" fill="#0d5e58" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>隐态 h₁..h₅ ∈ ℝ⁵¹²⁰</text>
+  <text x="860" y="182" font-size="10.5" fill="#59636e" text-anchor="middle">供 Stage 3 置信度预测头</text>
+
+  <rect x="768" y="198" width="184" height="46" rx="6" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="860" y="217" font-size="11.5" font-weight="700" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>基础 logits z₁..z₅</text>
+  <text x="860" y="234" font-size="10.5" fill="#59636e" text-anchor="middle">共享 LM Head 一次算完 5 步</text>
+
+  <!-- Clean Inter-Stage Arrow 1 -> 2 in the whitespace gap (y=270..286) -->
+  <path d="M500 270 V284" fill="none" stroke="#a15c07" stroke-width="1.8" marker-end="url(#arr-amber)"/>
+
+  <!-- ==================== STAGE 2: 1st-Order Low-Rank Markov Correction (y=286..450) ==================== -->
+  <rect x="20" y="286" width="960" height="164" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="306" font-size="12" font-weight="700" fill="#854b05">2 · 一阶低秩 Markov 修正 (1st-Order Low-Rank Markov Correction · Rank r = 256)</text>
+  <text x="964" y="306" font-size="11" fill="#59636e" text-anchor="end">无需额外 Transformer 前向 · 5 步极轻循环恢复相邻连贯性</text>
+
+  <!-- Left/Center: Unrolled ultra-light loop + magnified Step i formula -->
+  <rect x="36" y="318" width="676" height="120" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.3"/>
+
+  <!-- Top chain: y_0 -> y_1 -> ... -> y_5 -->
+  <text x="50" y="338" font-size="11.5" font-weight="700" fill="#854b05">5 步轻量串行采样链 (i = 1..5)：</text>
+
+  <rect x="234" y="324" width="86" height="22" rx="5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="277" y="339" font-size="10.5" font-weight="700" fill="#1b4b8a" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>y₀=golden</text>
+  <path d="M320 335 H336" fill="none" stroke="#a15c07" stroke-width="1.4" marker-end="url(#arr-amber)"/>
+
+  <rect x="338" y="324" width="44" height="22" rx="5" fill="#ffffff" stroke="#a15c07" stroke-width="1"/>
+  <text x="360" y="339" font-size="10.5" font-weight="700" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>y₁</text>
+  <path d="M382 335 H398" fill="none" stroke="#a15c07" stroke-width="1.4" marker-end="url(#arr-amber)"/>
+
+  <rect x="400" y="324" width="44" height="22" rx="5" fill="#ffffff" stroke="#a15c07" stroke-width="1"/>
+  <text x="422" y="339" font-size="10.5" font-weight="700" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>y₂</text>
+  <path d="M444 335 H460" fill="none" stroke="#a15c07" stroke-width="1.4" marker-end="url(#arr-amber)"/>
+
+  <rect x="462" y="324" width="44" height="22" rx="5" fill="#ffffff" stroke="#a15c07" stroke-width="1"/>
+  <text x="484" y="339" font-size="10.5" font-weight="700" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>y₃</text>
+  <path d="M506 335 H522" fill="none" stroke="#a15c07" stroke-width="1.4" marker-end="url(#arr-amber)"/>
+
+  <rect x="524" y="324" width="44" height="22" rx="5" fill="#ffffff" stroke="#a15c07" stroke-width="1"/>
+  <text x="546" y="339" font-size="10.5" font-weight="700" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>y₄</text>
+  <path d="M568 335 H584" fill="none" stroke="#a15c07" stroke-width="1.4" marker-end="url(#arr-amber)"/>
+
+  <rect x="586" y="324" width="44" height="22" rx="5" fill="#ffffff" stroke="#a15c07" stroke-width="1"/>
+  <text x="608" y="339" font-size="10.5" font-weight="700" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>y₅</text>
+  <text x="670" y="339" font-size="10.5" fill="#59636e" text-anchor="middle">草稿序列</text>
+
+  <!-- Step i micro-pipeline inside Stage 2 -->
+  <rect x="48" y="354" width="154" height="72" rx="6" fill="#ffffff" stroke="#a15c07" stroke-width="1"/>
+  <text x="125" y="373" font-size="11.5" font-weight="700" fill="#854b05" text-anchor="middle">① 查前驱低秩嵌入</text>
+  <text x="125" y="394" font-size="11.5" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>W₁(y<tspan dy="2.5" font-size="8">i−1</tspan><tspan dy="-2.5">) ∈ ℝ²⁵⁶</tspan></text>
+  <text x="125" y="413" font-size="10.2" fill="#59636e" text-anchor="middle">W₁ ∈ ℝ<tspan dy="-3" font-size="7.5">V×256</tspan><tspan dy="3"> 查表</tspan></text>
+
+  <path d="M202 390 H222" fill="none" stroke="#a15c07" stroke-width="1.5" marker-end="url(#arr-amber)"/>
+
+  <rect x="224" y="354" width="276" height="72" rx="6" fill="#ffffff" stroke="#a15c07" stroke-width="1.3"/>
+  <text x="362" y="373" font-size="11.5" font-weight="700" fill="#854b05" text-anchor="middle">② 叠加低秩一阶转移 Logits</text>
+  <text x="362" y="395" font-size="12.5" font-weight="700" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>z'ᵢ = zᵢ + W₂ W₁(y<tspan dy="2.5" font-size="8.5">i−1</tspan><tspan dy="-2.5">)</tspan></text>
+  <text x="362" y="414" font-size="10.2" fill="#59636e" text-anchor="middle">W₂ ∈ ℝ<tspan dy="-3" font-size="7.5">V×256</tspan><tspan dy="3"> · 极小投影，无额外 Transformer 层</tspan></text>
+
+  <path d="M500 390 H520" fill="none" stroke="#a15c07" stroke-width="1.5" marker-end="url(#arr-amber)"/>
+
+  <rect x="522" y="354" width="176" height="72" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="610" y="373" font-size="11.5" font-weight="700" fill="#0d5e58" text-anchor="middle">③ 采样并传给置信度头</text>
+  <text x="610" y="394" font-size="11.5" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>yᵢ ~ Sample(z'ᵢ)</text>
+  <text x="610" y="413" font-size="10.2" fill="#0d5e58" text-anchor="middle">送出 W₁(y<tspan dy="2" font-size="7.5">i−1</tspan><tspan dy="-2">) → Stage 3</tspan></text>
+
+  <!-- Right Callout in Stage 2 -->
+  <rect x="726" y="318" width="238" height="120" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="740" y="339" font-size="12" font-weight="700" fill="#1c2128">为什么需要一阶 Markov 修正？</text>
+  <line x1="738" y1="348" x2="952" y2="348" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="740" y="367" font-size="11" fill="#59636e">• 并行块草稿条件独立，相邻位置易</text>
+  <text x="748" y="383" font-size="11" fill="#59636e">出现局部语法或词组不连贯</text>
+  <text x="740" y="403" font-size="11" fill="#854b05" font-weight="600">• 秩 256 ≪ 5120 补齐 P(yᵢ | y<tspan dy="2" font-size="8">i−1</tspan><tspan dy="-2">)</tspan></text>
+  <text x="748" y="420" font-size="11" fill="#1c2128">以极低算力显著提升多步接收率</text>
+
+  <!-- Clean Inter-Stage Arrow 2 -> 3 in the whitespace gap (y=450..466, ZERO crossing of header!) -->
+  <path d="M500 450 V464" fill="none" stroke="#0f766e" stroke-width="1.8" marker-end="url(#arr-teal)"/>
+
+  <!-- ==================== STAGE 3: Confidence Head & Variable-Length Verification (y=466..760) ==================== -->
+  <rect x="20" y="466" width="960" height="294" rx="10" fill="#f6f8fa" stroke="#0f766e" stroke-width="1.3"/>
+  <text x="36" y="486" font-size="12" font-weight="700" fill="#0d5e58">3 · 置信度预测头与变长验证调度 (Confidence Head &amp; Varlen Verification)</text>
+  <text x="964" y="486" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="end">按边际接收率 P<tspan dy="2" font-size="8">k</tspan><tspan dy="-2"> 跨请求全局排名，预算内裁剪红尾</tspan></text>
+
+  <!-- Left Column: Confidence Math Pipeline (x=36..364) -->
+  <!-- Step 3A: Confidence Head -->
+  <rect x="36" y="498" width="328" height="66" rx="7" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="50" y="517" font-size="11.5" font-weight="700" fill="#0d5e58">① 逐位接收率预测 (Confidence Head)</text>
+  <text x="50" y="537" font-size="11.5" font-weight="600" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>pᵢ = σ( wᵀ [hᵢ ; W₁(y<tspan dy="2.5" font-size="8">i−1</tspan><tspan dy="-2.5">)] / Tᵢ )</tspan></text>
+  <text x="50" y="555" font-size="10.5" fill="#59636e">输入拼接 (5120 + 256) → 1 · 温度 Tᵢ 分步校准</text>
+
+  <path d="M200 564 V578" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+
+  <!-- Step 3B: Cumulative Acceptance P_k -->
+  <rect x="36" y="580" width="328" height="64" rx="7" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="50" y="599" font-size="11.5" font-weight="700" fill="#0d5e58">② 前缀累乘边际接收概率</text>
+  <text x="50" y="619" font-size="12" font-weight="700" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>P<tspan dy="2.5" font-size="8.5">k</tspan><tspan dy="-2.5"> = ∏</tspan><tspan dy="2.5" font-size="8">j≤k</tspan><tspan dy="-2.5"> p</tspan><tspan dy="2.5" font-size="8">j</tspan><tspan dy="-2.5">  (P₁ ≥ P₂ ≥ … ≥ P₅)</tspan></text>
+  <text x="50" y="636" font-size="10.5" fill="#59636e">单调非增性保证全局 Top-K 截取自动构成连续前缀</text>
+
+  <path d="M200 644 V658" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+
+  <!-- Step 3C: Batch Global Ranking under Budget -->
+  <rect x="36" y="660" width="328" height="88" rx="7" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="50" y="679" font-size="11.5" font-weight="700" fill="#0d5e58">③ 批内全局排序与动态预算裁剪</text>
+  <text x="50" y="698" font-size="11" fill="#1c2128">• 将所有请求全部 (req, pos) 槽位按 P<tspan dy="2" font-size="8">k</tspan><tspan dy="-2"> 全局降序</tspan></text>
+  <text x="50" y="715" font-size="11" fill="#1c2128">• 在有效吞吐最优预算 Q* 内仅保留高 P<tspan dy="2" font-size="8">k</tspan><tspan dy="-2"> 槽位</tspan></text>
+  <text x="50" y="732" font-size="11" font-weight="700" fill="#0d5e58">• 高置信请求给足 5 步，低置信请求即时截断</text>
+
+  <!-- Arrow from Left Math -> Right Comparison Visual -->
+  <path d="M364 622 H384" fill="none" stroke="#0f766e" stroke-width="1.8" marker-end="url(#arr-teal)"/>
+
+  <!-- Right Column: Visual Comparison Fixed-5 vs Dynamic Varlen (x=386..964) -->
+  <rect x="386" y="498" width="578" height="250" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+
+  <!-- TOP SUB-PANEL: Fixed-5 -->
+  <text x="400" y="517" font-size="11.5" font-weight="700" fill="#911c13">定长验证 Fixed-5（每请求固定 1+5 = 6 槽 · 共 24 tokens）</text>
+  <text x="950" y="517" font-size="11" font-weight="600" fill="#911c13" text-anchor="end">8 个低概率红尾浪费算力</text>
+
+  <!-- Fixed-5 Grid -->
+  <!-- Req 1 -->
+  <text x="400" y="537" font-size="10.5" font-weight="600" fill="#59636e">Req 1</text>
+  <rect x="440" y="524" width="26" height="16" rx="3" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="453" y="536" font-size="10" font-weight="700" fill="#1b4b8a" text-anchor="middle">G</text>
+  <rect x="470" y="524" width="60" height="16" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/>
+  <text x="500" y="536" font-size="10" font-weight="600" fill="#0d5e58" text-anchor="middle"><tspan font-weight="700">P₁</tspan> 0.94</text>
+  <rect x="534" y="524" width="60" height="16" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/>
+  <text x="564" y="536" font-size="10" font-weight="600" fill="#0d5e58" text-anchor="middle"><tspan font-weight="700">P₂</tspan> 0.86</text>
+  <rect x="598" y="524" width="60" height="16" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/>
+  <text x="628" y="536" font-size="10" font-weight="600" fill="#0d5e58" text-anchor="middle"><tspan font-weight="700">P₃</tspan> 0.77</text>
+  <rect x="662" y="524" width="60" height="16" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/>
+  <text x="692" y="536" font-size="10" font-weight="600" fill="#0d5e58" text-anchor="middle"><tspan font-weight="700">P₄</tspan> 0.67</text>
+  <rect x="726" y="524" width="60" height="16" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/>
+  <text x="756" y="536" font-size="10" font-weight="600" fill="#0d5e58" text-anchor="middle"><tspan font-weight="700">P₅</tspan> 0.56</text>
+  <text x="796" y="536" font-size="10" fill="#59636e">定长 5 步</text>
+
+  <!-- Req 2 -->
+  <text x="400" y="556" font-size="10.5" font-weight="600" fill="#59636e">Req 2</text>
+  <rect x="440" y="543" width="26" height="16" rx="3" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="453" y="555" font-size="10" font-weight="700" fill="#1b4b8a" text-anchor="middle">G</text>
+  <rect x="470" y="543" width="60" height="16" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/>
+  <text x="500" y="555" font-size="10" font-weight="600" fill="#0d5e58" text-anchor="middle"><tspan font-weight="700">P₁</tspan> 0.81</text>
+  <rect x="534" y="543" width="60" height="16" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/>
+  <text x="564" y="555" font-size="10" font-weight="600" fill="#0d5e58" text-anchor="middle"><tspan font-weight="700">P₂</tspan> 0.59</text>
+  <rect x="598" y="543" width="60" height="16" rx="3" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="628" y="555" font-size="10" font-weight="600" fill="#911c13" text-anchor="middle"><tspan font-weight="700">P₃</tspan> 0.16</text>
+  <rect x="662" y="543" width="60" height="16" rx="3" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="692" y="555" font-size="10" font-weight="600" fill="#911c13" text-anchor="middle"><tspan font-weight="700">P₄</tspan> 0.06</text>
+  <rect x="726" y="543" width="60" height="16" rx="3" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="756" y="555" font-size="10" font-weight="600" fill="#911c13" text-anchor="middle"><tspan font-weight="700">P₅</tspan> 0.02</text>
+  <text x="796" y="555" font-size="10" fill="#911c13">尾部 3 槽低效</text>
+
+  <!-- Req 3 -->
+  <text x="400" y="575" font-size="10.5" font-weight="600" fill="#59636e">Req 3</text>
+  <rect x="440" y="562" width="26" height="16" rx="3" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="453" y="574" font-size="10" font-weight="700" fill="#1b4b8a" text-anchor="middle">G</text>
+  <rect x="470" y="562" width="60" height="16" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/>
+  <text x="500" y="574" font-size="10" font-weight="600" fill="#0d5e58" text-anchor="middle"><tspan font-weight="700">P₁</tspan> 0.90</text>
+  <rect x="534" y="562" width="60" height="16" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/>
+  <text x="564" y="574" font-size="10" font-weight="600" fill="#0d5e58" text-anchor="middle"><tspan font-weight="700">P₂</tspan> 0.79</text>
+  <rect x="598" y="562" width="60" height="16" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/>
+  <text x="628" y="574" font-size="10" font-weight="600" fill="#0d5e58" text-anchor="middle"><tspan font-weight="700">P₃</tspan> 0.65</text>
+  <rect x="662" y="562" width="60" height="16" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/>
+  <text x="692" y="574" font-size="10" font-weight="600" fill="#0d5e58" text-anchor="middle"><tspan font-weight="700">P₄</tspan> 0.51</text>
+  <rect x="726" y="562" width="60" height="16" rx="3" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="756" y="574" font-size="10" font-weight="600" fill="#911c13" text-anchor="middle"><tspan font-weight="700">P₅</tspan> 0.14</text>
+  <text x="796" y="574" font-size="10" fill="#911c13">尾部 1 槽低效</text>
+
+  <!-- Req 4 -->
+  <text x="400" y="594" font-size="10.5" font-weight="600" fill="#59636e">Req 4</text>
+  <rect x="440" y="581" width="26" height="16" rx="3" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="453" y="593" font-size="10" font-weight="700" fill="#1b4b8a" text-anchor="middle">G</text>
+  <rect x="470" y="581" width="60" height="16" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="0.9"/>
+  <text x="500" y="593" font-size="10" font-weight="600" fill="#0d5e58" text-anchor="middle"><tspan font-weight="700">P₁</tspan> 0.62</text>
+  <rect x="534" y="581" width="60" height="16" rx="3" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="564" y="593" font-size="10" font-weight="600" fill="#911c13" text-anchor="middle"><tspan font-weight="700">P₂</tspan> 0.15</text>
+  <rect x="598" y="581" width="60" height="16" rx="3" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="628" y="593" font-size="10" font-weight="600" fill="#911c13" text-anchor="middle"><tspan font-weight="700">P₃</tspan> 0.05</text>
+  <rect x="662" y="581" width="60" height="16" rx="3" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="692" y="593" font-size="10" font-weight="600" fill="#911c13" text-anchor="middle"><tspan font-weight="700">P₄</tspan> 0.02</text>
+  <rect x="726" y="581" width="60" height="16" rx="3" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="756" y="593" font-size="10" font-weight="600" fill="#911c13" text-anchor="middle"><tspan font-weight="700">P₅</tspan> 0.01</text>
+  <text x="796" y="593" font-size="10" fill="#911c13">尾部 4 槽低效</text>
+
+  <!-- Divider -->
+  <line x1="398" y1="605" x2="952" y2="605" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- BOTTOM SUB-PANEL: Dynamic Variable-Length (5, 2, 4, 1) -->
+  <text x="400" y="622" font-size="11.5" font-weight="700" fill="#0d5e58">置信度变长验证 Dynamic（动态长度 5, 2, 4, 1 · 仅 16 tokens）</text>
+  <text x="950" y="622" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="end">验证 token 削减 ~30%！</text>
+
+  <!-- Dynamic Grid -->
+  <!-- Req 1: len=5 -->
+  <text x="400" y="642" font-size="10.5" font-weight="600" fill="#59636e">Req 1</text>
+  <rect x="440" y="630" width="26" height="15" rx="3" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="453" y="641" font-size="9.5" font-weight="700" fill="#1b4b8a" text-anchor="middle">G</text>
+  <rect x="470" y="630" width="60" height="15" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="500" y="641" font-size="9.5" font-weight="600" fill="#0d5e58" text-anchor="middle">0.94</text>
+  <rect x="534" y="630" width="60" height="15" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="564" y="641" font-size="9.5" font-weight="600" fill="#0d5e58" text-anchor="middle">0.86</text>
+  <rect x="598" y="630" width="60" height="15" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="628" y="641" font-size="9.5" font-weight="600" fill="#0d5e58" text-anchor="middle">0.77</text>
+  <rect x="662" y="630" width="60" height="15" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="692" y="641" font-size="9.5" font-weight="600" fill="#0d5e58" text-anchor="middle">0.67</text>
+  <rect x="726" y="630" width="60" height="15" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="756" y="641" font-size="9.5" font-weight="600" fill="#0d5e58" text-anchor="middle">0.56</text>
+  <text x="796" y="641" font-size="10.5" font-weight="700" fill="#0d5e58">→ 验证 5 步</text>
+
+  <!-- Req 2: len=2 -->
+  <text x="400" y="661" font-size="10.5" font-weight="600" fill="#59636e">Req 2</text>
+  <rect x="440" y="649" width="26" height="15" rx="3" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="453" y="660" font-size="9.5" font-weight="700" fill="#1b4b8a" text-anchor="middle">G</text>
+  <rect x="470" y="649" width="60" height="15" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="500" y="660" font-size="9.5" font-weight="600" fill="#0d5e58" text-anchor="middle">0.81</text>
+  <rect x="534" y="649" width="60" height="15" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="564" y="660" font-size="9.5" font-weight="600" fill="#0d5e58" text-anchor="middle">0.59</text>
+  <rect x="598" y="649" width="188" height="15" rx="3" fill="#f6f8fa" stroke="#c7cdd4" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="692" y="660" font-size="9.5" fill="#59636e" text-anchor="middle">× 裁去 3 个低置信尾部槽</text>
+  <text x="796" y="660" font-size="10.5" font-weight="700" fill="#0d5e58">→ 验证 2 步</text>
+
+  <!-- Req 3: len=4 -->
+  <text x="400" y="680" font-size="10.5" font-weight="600" fill="#59636e">Req 3</text>
+  <rect x="440" y="668" width="26" height="15" rx="3" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="453" y="679" font-size="9.5" font-weight="700" fill="#1b4b8a" text-anchor="middle">G</text>
+  <rect x="470" y="668" width="60" height="15" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="500" y="679" font-size="9.5" font-weight="600" fill="#0d5e58" text-anchor="middle">0.90</text>
+  <rect x="534" y="668" width="60" height="15" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="564" y="679" font-size="9.5" font-weight="600" fill="#0d5e58" text-anchor="middle">0.79</text>
+  <rect x="598" y="668" width="60" height="15" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="628" y="679" font-size="9.5" font-weight="600" fill="#0d5e58" text-anchor="middle">0.65</text>
+  <rect x="662" y="668" width="60" height="15" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="692" y="679" font-size="9.5" font-weight="600" fill="#0d5e58" text-anchor="middle">0.51</text>
+  <rect x="726" y="668" width="60" height="15" rx="3" fill="#f6f8fa" stroke="#c7cdd4" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="756" y="679" font-size="9.5" fill="#59636e" text-anchor="middle">× 裁 1 槽</text>
+  <text x="796" y="679" font-size="10.5" font-weight="700" fill="#0d5e58">→ 验证 4 步</text>
+
+  <!-- Req 4: len=1 -->
+  <text x="400" y="699" font-size="10.5" font-weight="600" fill="#59636e">Req 4</text>
+  <rect x="440" y="687" width="26" height="15" rx="3" fill="#edf4fc" stroke="#245da6" stroke-width="0.9"/>
+  <text x="453" y="698" font-size="9.5" font-weight="700" fill="#1b4b8a" text-anchor="middle">G</text>
+  <rect x="470" y="687" width="60" height="15" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="500" y="698" font-size="9.5" font-weight="600" fill="#0d5e58" text-anchor="middle">0.62</text>
+  <rect x="534" y="687" width="252" height="15" rx="3" fill="#f6f8fa" stroke="#c7cdd4" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="660" y="698" font-size="9.5" fill="#59636e" text-anchor="middle">× 裁去 4 个低置信尾部槽</text>
+  <text x="796" y="698" font-size="10.5" font-weight="700" fill="#0d5e58">→ 验证 1 步</text>
+
+  <!-- Bottom Result Banner inside Right Panel (fits with generous horizontal margin!) -->
+  <rect x="398" y="710" width="554" height="29" rx="6" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.1"/>
+  <text x="675" y="729" font-size="10.8" font-weight="700" fill="#0d5e58" text-anchor="middle">实测收益：验证 token 削减 ~30% · 平均接收长度保持 ~3.2 · 高并发吞吐 +5.4%～11.0%</text>
+</svg>

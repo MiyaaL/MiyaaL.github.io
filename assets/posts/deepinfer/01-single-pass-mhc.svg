@@ -1,0 +1,231 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="925" viewBox="0 0 1000 740" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">标准残差、原始 mHC 与 Single-Pass Shifted mHC 演进对比</title>
+  <desc id="d">三阶段架构演进图：阶段 A 展示单流标准残差连接；阶段 B 展示四流原始 mHC 经动态投影、RMSNorm 与 20 步 Sinkhorn-Knopp 投影到 Birkhoff 双随机流形，并揭示跨子层双遍 HBM 读写与独立末层 HC Head 瓶颈；阶段 C 展示 Single-Pass Shifted mHC 将输入汇聚权重 w_pre 向后偏移半个子层，使子层 t 在单遍四流访存内同步完成上层回写、本层汇聚与下层系数预计算，并由末层 L39 FFN 直接收束至输出归一化层，彻底消除 HC Head。</desc>
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1000" height="740" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="29" font-size="15.5" font-weight="700" fill="#1c2128">标准残差、原始 mHC 与 Single-Pass Shifted mHC 演进对比</text>
+  <text x="24" y="49" font-size="12" fill="#59636e">从单流残差到四流双随机流形超连接（m = 4, H = 5120），再到半子层偏移的单遍融合与零 HC Head 收束</text>
+
+  <!-- Legend Pills -->
+  <rect x="640" y="12" width="104" height="22" rx="11" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="692" y="27" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">单流 / 子层</text>
+  <rect x="752" y="12" width="110" height="22" rx="11" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="807" y="27" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle">四流 mHC 流形</text>
+  <rect x="870" y="12" width="106" height="22" rx="11" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="923" y="27" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">单遍偏移优化</text>
+
+  <rect x="794" y="38" width="182" height="21" rx="10.5" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="885" y="52" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">双遍访存瓶颈 / 额外末层头</text>
+
+  <line x1="20" y1="67" x2="980" y2="67" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- ==================== STAGE A: Standard Residual ==================== -->
+  <rect x="20" y="76" width="960" height="106" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="96" font-size="12" font-weight="700" fill="#1b4b8a">STAGE A · 标准残差连接 (Standard Residual)</text>
+  <text x="964" y="96" font-size="11.5" fill="#59636e" text-anchor="end">单流主干 x ∈ ℝᴴ · 10 KiB/token (BF16)</text>
+
+  <!-- Input x_t -->
+  <rect x="36" y="112" width="110" height="54" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="91" y="135" font-size="13" font-weight="700" fill="#1b4b8a" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>x<tspan dy="3" font-size="9">t</tspan><tspan dy="-3"> ∈ ℝᴴ</tspan></text>
+  <text x="91" y="154" font-size="11" fill="#59636e" text-anchor="middle">单路残差流</text>
+
+  <!-- Skip & Sublayer branches -->
+  <path d="M146 139 H192" fill="none" stroke="#245da6" stroke-width="1.8"/>
+  <circle cx="192" cy="139" r="3" fill="#245da6"/>
+  <!-- Identity skip top rail -->
+  <path d="M192 139 V116 H356 V128" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <text x="274" y="111" font-size="10.5" font-weight="600" fill="#1b4b8a" text-anchor="middle">恒等映射 I</text>
+  <!-- Sublayer F(x_t) -->
+  <path d="M192 139 V152 H214" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <rect x="216" y="132" width="108" height="38" rx="6" fill="#ffffff" stroke="#245da6" stroke-width="1.2"/>
+  <text x="270" y="149" font-size="12" font-weight="700" fill="#1c2128" text-anchor="middle">子层 F(x<tspan dy="2.5" font-size="8.5">t</tspan><tspan dy="-2.5">)</tspan></text>
+  <text x="270" y="164" font-size="10.5" fill="#59636e" text-anchor="middle">Attn / FFN</text>
+  <path d="M324 152 H341" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <!-- Plus circle -->
+  <circle cx="356" cy="144" r="13" fill="#ffffff" stroke="#245da6" stroke-width="1.5"/>
+  <text x="356" y="149" font-size="15" font-weight="700" fill="#1b4b8a" text-anchor="middle">+</text>
+
+  <!-- Arrow to formula -->
+  <path d="M369 144 H406" fill="none" stroke="#245da6" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <!-- Formula card -->
+  <rect x="408" y="114" width="218" height="52" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="517" y="137" font-size="13" font-weight="700" fill="#1c2128" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>x<tspan dy="3" font-size="9">t+1</tspan><tspan dy="-3"> = x</tspan><tspan dy="3" font-size="9">t</tspan><tspan dy="-3"> + F(x</tspan><tspan dy="3" font-size="9">t</tspan><tspan dy="-3">)</tspan></text>
+  <text x="517" y="156" font-size="11" fill="#59636e" text-anchor="middle">每子层仅 1 次单流读写与逐元素加</text>
+
+  <!-- Summary trade-off card -->
+  <rect x="644" y="110" width="320" height="58" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="658" y="131" font-size="11.5" font-weight="700" fill="#0d5e58">优点：</text>
+  <text x="696" y="131" font-size="11.5" fill="#1c2128">结构极简、残差访存开销最低</text>
+  <text x="658" y="153" font-size="11.5" font-weight="700" fill="#911c13">局限：</text>
+  <text x="696" y="153" font-size="11.5" fill="#1c2128">跨深度特征混合容量受限于单通道</text>
+
+  <!-- ==================== STAGE B: Original mHC (Two-Pass) ==================== -->
+  <rect x="20" y="194" width="960" height="256" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="36" y="214" font-size="12" font-weight="700" fill="#5638a3">STAGE B · 原始 mHC (Original 4-Stream mHC · 非偏移两遍访存)</text>
+  <text x="964" y="214" font-size="11.5" fill="#59636e" text-anchor="end">四流残差主干 X ∈ ℝ⁴ˣᴴ · 40 KiB/token (BF16)</text>
+
+  <!-- 4-stream input box -->
+  <rect x="36" y="228" width="102" height="148" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="87" y="248" font-size="12.5" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>X<tspan dy="2.5" font-size="8.5">t</tspan><tspan dy="-2.5"> ∈ ℝ⁴ˣᴴ</tspan></text>
+  <text x="87" y="264" font-size="10.5" fill="#59636e" text-anchor="middle">4 路并行残差流</text>
+  <rect x="47" y="274" width="80" height="18" rx="4" fill="#ffffff" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="87" y="287" font-size="10.5" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>Stream 0</text>
+  <rect x="47" y="297" width="80" height="18" rx="4" fill="#ffffff" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="87" y="310" font-size="10.5" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>Stream 1</text>
+  <rect x="47" y="320" width="80" height="18" rx="4" fill="#ffffff" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="87" y="333" font-size="10.5" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>Stream 2</text>
+  <rect x="47" y="343" width="80" height="18" rx="4" fill="#ffffff" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="87" y="356" font-size="10.5" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>Stream 3</text>
+
+  <!-- Arrow to Dynamic Projection -->
+  <path d="M138 302 H158" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <!-- Dynamic Projection + RMSNorm (widened to 148px for comfortable padding) -->
+  <rect x="160" y="228" width="148" height="148" rx="7" fill="#ffffff" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="234" y="248" font-size="11.5" font-weight="700" fill="#5638a3" text-anchor="middle">动态投影 + RMSNorm</text>
+  <text x="234" y="265" font-size="10.5" fill="#59636e" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>FP32: 4H → 24 维</text>
+  <line x1="172" y1="275" x2="296" y2="275" stroke="#dfe3e8" stroke-width="1"/>
+  <rect x="174" y="284" width="120" height="24" rx="5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="234" y="300" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>w<tspan dy="2.5" font-size="8">pre</tspan><tspan dy="-2.5"> ∈ ℝ⁴</tspan></text>
+  <rect x="174" y="314" width="120" height="24" rx="5" fill="#fdf5e6" stroke="#a15c07" stroke-width="1"/>
+  <text x="234" y="330" font-size="11" font-weight="600" fill="#854b05" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>w<tspan dy="2.5" font-size="8">post</tspan><tspan dy="-2.5"> ∈ ℝ⁴</tspan></text>
+  <rect x="174" y="344" width="120" height="24" rx="5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="234" y="360" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>M̃<tspan dy="2.5" font-size="8">res</tspan><tspan dy="-2.5"> ∈ ℝ⁴ˣ⁴</tspan></text>
+
+  <!-- Arrows from Dynamic Projection -->
+  <path d="M294 296 H328" fill="none" stroke="#245da6" stroke-width="1.4" marker-end="url(#arr-blue)"/>
+  <path d="M294 356 H328" fill="none" stroke="#6d4bc4" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+  <!-- Top-Right of Left Area: Sublayer Input Mixing -->
+  <rect x="330" y="228" width="272" height="72" rx="7" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="344" y="248" font-size="11.5" font-weight="700" fill="#1b4b8a">串行依赖：先算 w<tspan dy="2" font-size="8.5">pre</tspan><tspan dy="-2"> 再汇聚输入</tspan></text>
+  <text x="344" y="268" font-size="11.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>x<tspan dy="2.5" font-size="8">in</tspan><tspan dy="-2.5"> = w</tspan><tspan dy="2.5" font-size="8">pre</tspan><tspan dy="-2.5">ᵀ X</tspan><tspan dy="2.5" font-size="8">t</tspan><tspan dy="-2.5"> → y</tspan><tspan dy="2.5" font-size="8">t</tspan><tspan dy="-2.5"> = F(x</tspan><tspan dy="2.5" font-size="8">in</tspan><tspan dy="-2.5">)</tspan></text>
+  <text x="344" y="288" font-size="10.8" fill="#59636e">子层必须等待本层投影结束才可开始汇聚</text>
+
+  <!-- Bottom-Right of Left Area: 20-step Sinkhorn-Knopp -->
+  <rect x="330" y="308" width="272" height="68" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.3"/>
+  <text x="344" y="327" font-size="11.5" font-weight="700" fill="#5638a3">20 步 Sinkhorn-Knopp 流形投影</text>
+  <text x="344" y="346" font-size="11" fill="#1c2128">M̃<tspan dy="2" font-size="8">res</tspan><tspan dy="-2"> → 双随机矩阵 M</tspan><tspan dy="2" font-size="8">res</tspan><tspan dy="-2"> (Birkhoff 多面体)</tspan></text>
+  <text x="344" y="364" font-size="10.8" fill="#5638a3" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>M<tspan dy="2" font-size="8">ij</tspan><tspan dy="-2">≥0 · 行和=列和=1 · ρ(M</tspan><tspan dy="2" font-size="8">res</tspan><tspan dy="-2">)≤1</tspan></text>
+
+  <!-- Full Update Equation Banner -->
+  <rect x="36" y="386" width="566" height="50" rx="7" fill="#ffffff" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="52" y="406" font-size="11" font-weight="700" fill="#5638a3">四流残差更新方程（80 个子层连乘保持范数稳定，不发散、不坍缩）：</text>
+  <text x="52" y="426" font-size="13" font-weight="700" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>X<tspan dy="3" font-size="9">t+1</tspan><tspan dy="-3"> = M</tspan><tspan dy="3" font-size="9">res</tspan><tspan dy="-3"> X</tspan><tspan dy="3" font-size="9">t</tspan><tspan dy="-3"> + w</tspan><tspan dy="3" font-size="9">post</tspan><tspan dy="-3"> ⊗ F(w</tspan><tspan dy="3" font-size="9">pre</tspan><tspan dy="-3">ᵀ X</tspan><tspan dy="3" font-size="9">t</tspan><tspan dy="-3">)</tspan></text>
+
+  <!-- Right Bottleneck Box -->
+  <rect x="616" y="228" width="348" height="208" rx="7" fill="#fceeed" stroke="#b42318" stroke-width="1.4"/>
+  <text x="632" y="249" font-size="12.5" font-weight="700" fill="#911c13">推理瓶颈：两遍四流访存 + 额外末层头</text>
+
+  <!-- Pass 1 Card -->
+  <rect x="632" y="260" width="316" height="46" rx="6" fill="#ffffff" stroke="#b42318" stroke-width="1"/>
+  <text x="644" y="279" font-size="11.5" font-weight="700" fill="#911c13">Pass 1 · 子层 t−1 Post 写回</text>
+  <text x="644" y="296" font-size="11" fill="#1c2128">读/写 X ∈ ℝ⁴ˣᴴ 完成回写 → 结果落盘 HBM</text>
+
+  <path d="M790 306 V318" fill="none" stroke="#b42318" stroke-width="1.5" stroke-dasharray="3 2" marker-end="url(#arr-red)"/>
+  <text x="862" y="316" font-size="10.5" font-weight="600" fill="#911c13" text-anchor="middle">额外 HBM 往返</text>
+
+  <!-- Pass 2 Card -->
+  <rect x="632" y="320" width="316" height="46" rx="6" fill="#ffffff" stroke="#b42318" stroke-width="1"/>
+  <text x="644" y="339" font-size="11.5" font-weight="700" fill="#911c13">Pass 2 · 子层 t Pre 读取与汇聚</text>
+  <text x="644" y="356" font-size="11" fill="#1c2128">再次读取 X ∈ ℝ⁴ˣᴴ 算 w<tspan dy="2" font-size="8">pre</tspan><tspan dy="-2"> 并汇聚输入</tspan></text>
+
+  <!-- Extra HC Head callout -->
+  <rect x="632" y="376" width="316" height="48" rx="6" fill="#ffffff" stroke="#b42318" stroke-width="1" stroke-dasharray="4 2"/>
+  <text x="644" y="396" font-size="11.5" font-weight="700" fill="#911c13">+ 额外末层 HC Head (L39 之后)</text>
+  <text x="644" y="414" font-size="11" fill="#59636e">需独立投影权重将 4 流折叠回 ℝᴴ 供 LM Head 使用</text>
+
+  <!-- ==================== STAGE C: Single-Pass Shifted mHC ==================== -->
+  <rect x="20" y="462" width="960" height="264" rx="10" fill="#f6f8fa" stroke="#0f766e" stroke-width="1.3"/>
+  <text x="36" y="482" font-size="12" font-weight="700" fill="#0d5e58">STAGE C · Single-Pass Shifted mHC（半子层偏移单遍融合架构）</text>
+  <text x="964" y="482" font-size="11.5" font-weight="600" fill="#0d5e58" text-anchor="end">将 w<tspan dy="2" font-size="8.5">pre</tspan><tspan dy="-2"> 向后偏移半个子层 · 访存 2 Pass → 1 Pass · 彻底消除 HC Head</tspan></text>
+
+  <!-- Left Card: Precomputed Handoff from Sublayer t-1 (x=36..234, width=198) -->
+  <rect x="36" y="494" width="198" height="162" rx="7" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="48" y="514" font-size="12" font-weight="700" fill="#5638a3">来自子层 t−1 的延迟交接</text>
+  <line x1="46" y1="523" x2="224" y2="523" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="48" y="542" font-size="11" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>• y<tspan dy="-3.5" font-size="8">(t−1)</tspan><tspan dy="3.5"> ∈ ℝᴴ · X</tspan><tspan dy="2.5" font-size="8">t−1</tspan><tspan dy="-2.5"> ∈ ℝ⁴ˣᴴ</tspan></text>
+  <text x="48" y="562" font-size="11" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>• w<tspan dy="2.5" font-size="8">post</tspan><tspan dy="-6" font-size="8">(t−1)</tspan><tspan dy="3.5"> ∈ ℝ⁴</tspan></text>
+  <text x="48" y="582" font-size="11" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>• M<tspan dy="2.5" font-size="8">res</tspan><tspan dy="-6" font-size="8">(t−1)</tspan><tspan dy="3.5"> ∈ ℝ⁴ˣ⁴</tspan></text>
+  <rect x="46" y="594" width="178" height="50" rx="6" fill="#ffffff" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="135" y="614" font-size="11.5" font-weight="700" fill="#5638a3" text-anchor="middle" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>w<tspan dy="2.5" font-size="8">pre</tspan><tspan dy="-6" font-size="8">(t−1)</tspan><tspan dy="3.5"> (已预计算!)</tspan></text>
+  <text x="135" y="633" font-size="10.5" fill="#59636e" text-anchor="middle">偏移半子层交给子层 t 使用</text>
+
+  <!-- Arrow from Left to Center -->
+  <path d="M234 575 H254" fill="none" stroke="#0f766e" stroke-width="1.8" marker-end="url(#arr-teal)"/>
+
+  <!-- Center Hero Card: Single-Pass Fusion at Sublayer t (x=256..710, width=454) -->
+  <rect x="256" y="494" width="454" height="162" rx="8" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.8"/>
+  <text x="270" y="514" font-size="12.5" font-weight="700" fill="#0d5e58">子层 t 单遍片上执行（对 X ∈ ℝ⁴ˣᴴ 仅扫描 1 遍！）</text>
+
+  <!-- 3 Horizontal Sub-boxes inside Single Pass (width=138 each, gap=8) -->
+  <!-- Step 1 -->
+  <rect x="268" y="525" width="138" height="84" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="278" y="543" font-size="11.5" font-weight="700" fill="#0d5e58">① 回写更新 X<tspan dy="2" font-size="8">t</tspan></text>
+  <text x="278" y="562" font-size="10.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>X<tspan dy="2" font-size="7.5">t</tspan><tspan dy="-2"> = M</tspan><tspan dy="2" font-size="7.5">res</tspan><tspan dy="-5.5" font-size="7.5">(t−1)</tspan><tspan dy="3.5">X</tspan><tspan dy="2" font-size="7.5">t−1</tspan></text>
+  <text x="278" y="579" font-size="10.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>  + w<tspan dy="2" font-size="7.5">post</tspan><tspan dy="-5.5" font-size="7.5">(t−1)</tspan><tspan dy="3.5">⊗y</tspan><tspan dy="-3.5" font-size="7.5">(t−1)</tspan></text>
+  <text x="278" y="599" font-size="10.2" fill="#59636e">消费上层延迟回写</text>
+
+  <!-- Step 2 -->
+  <rect x="414" y="525" width="138" height="84" rx="6" fill="#ffffff" stroke="#245da6" stroke-width="1"/>
+  <text x="424" y="543" font-size="11.5" font-weight="700" fill="#1b4b8a">② 立即汇聚输入</text>
+  <text x="424" y="562" font-size="10.5" fill="#1c2128" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>x<tspan dy="2" font-size="7.5">in</tspan><tspan dy="-2"> = (w</tspan><tspan dy="2" font-size="7.5">pre</tspan><tspan dy="-5.5" font-size="7.5">(t−1)</tspan><tspan dy="3.5">)ᵀX</tspan><tspan dy="2" font-size="7.5">t</tspan></text>
+  <text x="424" y="580" font-size="10.5" fill="#1b4b8a">RMSNorm → 子层 F<tspan dy="2" font-size="7.5">t</tspan></text>
+  <text x="424" y="599" font-size="10.2" fill="#59636e">零依赖阻塞，同遍产出</text>
+
+  <!-- Step 3 -->
+  <rect x="560" y="525" width="138" height="84" rx="6" fill="#ffffff" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="570" y="543" font-size="11.5" font-weight="700" fill="#5638a3">③ 预算下层系数</text>
+  <text x="570" y="561" font-size="10.5" fill="#1c2128">动态投影 + 20 步</text>
+  <text x="570" y="577" font-size="10.5" fill="#1c2128">Sinkhorn → 移交</text>
+  <text x="570" y="598" font-size="9.8" font-weight="600" fill="#5638a3" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>(w<tspan dy="2" font-size="7">post</tspan><tspan dy="-2">, M</tspan><tspan dy="2" font-size="7">res</tspan><tspan dy="-2">, w</tspan><tspan dy="2" font-size="7">pre</tspan><tspan dy="-2">)</tspan><tspan dy="-3.5" font-size="7">(t)</tspan></text>
+
+  <!-- Bottom note inside Single Pass box (width=430, plenty of padding) -->
+  <rect x="268" y="617" width="430" height="29" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="1"/>
+  <text x="483" y="636" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">三步共享单次 4 流片上驻留 · 消除中间 HBM 往返（L0 首层独热取流 0）</text>
+
+  <!-- Arrow from Center to Final L39 Collapse -->
+  <path d="M710 575 H730" fill="none" stroke="#0f766e" stroke-width="1.8" marker-end="url(#arr-teal)"/>
+
+  <!-- Right Card: Final L39 FFN Direct Collapse (x=732..964, width=232) -->
+  <rect x="732" y="494" width="232" height="162" rx="7" fill="#ffffff" stroke="#0f766e" stroke-width="1.4"/>
+  <text x="746" y="514" font-size="12" font-weight="700" fill="#0d5e58">末层 L39 FFN 直接收束</text>
+  <line x1="744" y1="523" x2="952" y2="523" stroke="#dfe3e8" stroke-width="1"/>
+  <text x="746" y="542" font-size="11.5" fill="#1c2128">L39 FFN 产出的偏移权重</text>
+  <text x="746" y="562" font-size="11.5" font-weight="700" fill="#5638a3" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>w<tspan dy="2.5" font-size="8">pre</tspan><tspan dy="-6" font-size="8">(L39)</tspan><tspan dy="3.5"> : ℝ⁴ˣᴴ → ℝᴴ</tspan></text>
+  <text x="746" y="580" font-size="11.5" fill="#1c2128">直接折叠四流并送入：</text>
+  <rect x="746" y="589" width="204" height="24" rx="5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="848" y="605" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">Output Norm → LM Head</text>
+  <rect x="746" y="620" width="204" height="26" rx="5" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="848" y="637" font-size="11.5" font-weight="700" fill="#0d5e58" text-anchor="middle">彻底省去独立 HC Head ✓</text>
+
+  <!-- Bottom Comparative Strip across Stage C -->
+  <rect x="36" y="668" width="928" height="46" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="52" y="688" font-size="11.5" font-weight="700" fill="#1c2128">核心演进收益：</text>
+  <text x="144" y="688" font-size="11.5" fill="#0d5e58">① 保留四流 Birkhoff 双随机流形表达力与深层稳定性；</text>
+  <text x="454" y="688" font-size="11.5" fill="#0d5e58">② 半子层偏移打破 pre 串行依赖，4 流主干访存减半；</text>
+  <text x="764" y="688" font-size="11.5" fill="#0d5e58">③ 零额外末层 HC Head 参数</text>
+  <text x="52" y="706" font-size="11" fill="#59636e">注：全网 40 层（80 个子层）+ 3 层草稿均统一采用 4 流 Single-Pass Shifted mHC，除 L0 入口与 L1/L14 记忆注入点外全程单遍融合。</text>
+</svg>

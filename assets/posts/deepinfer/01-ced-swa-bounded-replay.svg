@@ -1,0 +1,245 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="860" viewBox="0 0 1000 688" role="img" aria-labelledby="t d" font-family='ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+  <title id="t">CED 非对称编解码与 SWA Bounded Replay 感受野对比</title>
+  <desc id="d">对比三种 40 层长上下文 Prefill 模式：A 为标准 40 层 Decoder-only，全序列 L 穿过全部 40 层（约 16B 激活参数/token）；B 为 CED 精确 SWA 重建，Encoder L0-L19 运行全长 L 并在 L20 单次投影全局 KV，但 20 层 Decoder 的 SWA 因果依赖锥每层扩张 128，尾部仍需重放 20x128=2560 token；C 为 CED + SWA Bounded Replay，Decoder L20-L39 仅重放末尾 128 (+6 回退) token 并将注意力窗口严格截断至 [max(s, i-127), i]，使重放代价降为与 L 及层深无关的 O(1) 常数，Prefill 算力近乎减半。底部同时展示前缀缓存 SWA 缺失时的 Encoder SWA Bounded Replay 单块回退 128 token 策略。</desc>
+
+  <defs>
+    <marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#59636e"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#245da6"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#6d4bc4"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#b42318"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#a15c07"/>
+    </marker>
+    <pattern id="hatch-skip" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#c8e6e2" stroke-width="2"/>
+    </pattern>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1000" height="688" rx="10" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="24" y="28" font-size="15.5" font-weight="700" fill="#1c2128">CED 非对称编解码与 SWA Bounded Replay 感受野对比</text>
+  <text x="24" y="48" font-size="12" fill="#59636e">长 Prompt (长度 L ≤ 1M) 经 40 层 Prefill 时的计算域、20 层 SWA 因果依赖锥与常数级 O(1) 截断重放</text>
+
+  <!-- Legend Pills -->
+  <rect x="556" y="11" width="96" height="21" rx="10.5" fill="#edf4fc" stroke="#245da6" stroke-width="1"/>
+  <text x="604" y="25" font-size="11" font-weight="600" fill="#1b4b8a" text-anchor="middle">Encoder 计算</text>
+
+  <rect x="658" y="11" width="96" height="21" rx="10.5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1"/>
+  <text x="706" y="25" font-size="11" font-weight="600" fill="#5638a3" text-anchor="middle">Decoder 计算</text>
+
+  <rect x="760" y="11" width="106" height="21" rx="10.5" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="813" y="25" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">SWA 依赖锥</text>
+
+  <rect x="872" y="11" width="106" height="21" rx="10.5" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="925" y="25" font-size="11" font-weight="600" fill="#0d5e58" text-anchor="middle">跳过 / 复用 KV</text>
+
+  <line x1="20" y1="60" x2="980" y2="60" stroke="#dfe3e8" stroke-width="1"/>
+
+  <!-- ================= PANEL A: Standard 40L Decoder-only ================= -->
+  <rect x="20" y="70" width="308" height="456" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <rect x="34" y="82" width="24" height="22" rx="6" fill="#59636e"/>
+  <text x="46" y="97" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">A</text>
+  <text x="66" y="98" font-size="13.5" font-weight="700" fill="#1c2128">标准 40 层 Decoder-only</text>
+  <text x="34" y="117" font-size="11" fill="#59636e">无编解码切分 · 全序列 L 穿过全部 40 层</text>
+
+  <!-- Panel A Plot Box -->
+  <rect x="34" y="128" width="280" height="248" rx="8" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <!-- Token axis -->
+  <text x="62" y="145" font-size="10.5" fill="#59636e">0</text>
+  <line x1="74" y1="141" x2="288" y2="141" stroke="#59636e" stroke-width="1.2" marker-end="url(#arr-gray)"/>
+  <text x="180" y="138" font-size="10" fill="#59636e" text-anchor="middle">Prompt 序列长度 L (最高 1M)</text>
+  <text x="298" y="145" font-size="10.5" font-weight="700" fill="#1c2128" text-anchor="middle">L</text>
+
+  <!-- Layer axis ticks -->
+  <text x="48" y="168" font-size="10" font-weight="600" fill="#59636e" text-anchor="middle">L0</text>
+  <text x="48" y="256" font-size="10" font-weight="600" fill="#59636e" text-anchor="middle">L20</text>
+  <text x="48" y="348" font-size="10" font-weight="600" fill="#59636e" text-anchor="middle">L39</text>
+
+  <!-- Full 40L Compute Block -->
+  <rect x="64" y="154" width="236" height="198" rx="5" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.3"/>
+  <line x1="64" y1="253" x2="300" y2="253" stroke="#c5b4f0" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="182" y="200" font-size="12.5" font-weight="700" fill="#5638a3" text-anchor="middle">L0–L19 (前 20 层)</text>
+  <text x="182" y="218" font-size="11" fill="#5638a3" text-anchor="middle">全部 L tokens 全量前向</text>
+  <text x="182" y="294" font-size="12.5" font-weight="700" fill="#5638a3" text-anchor="middle">L20–L39 (后 20 层)</text>
+  <text x="182" y="312" font-size="11" fill="#5638a3" text-anchor="middle">全部 L tokens 全量前向</text>
+  <text x="182" y="335" font-size="10.5" font-weight="600" fill="#911c13" text-anchor="middle">40 层均逐 token 激活 (~16B/tok)</text>
+
+  <!-- Bottom note inside plot -->
+  <text x="182" y="368" font-size="10.5" fill="#59636e" text-anchor="middle">Prefill 计算面积 = 40 × L (100% 基准)</text>
+
+  <!-- Panel A Summary Card -->
+  <rect x="34" y="386" width="280" height="128" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <text x="46" y="406" font-size="12" font-weight="700" fill="#1c2128">算力与存储特征</text>
+  <text x="46" y="426" font-size="11.5" fill="#1c2128">• 有效激活: <tspan font-weight="700" fill="#5638a3">~16B / token</tspan> (全 40 层)</text>
+  <text x="46" y="446" font-size="11.5" fill="#1c2128">• 尾部重放: 无切分，整段均跑满 40 层</text>
+  <text x="46" y="466" font-size="11.5" fill="#1c2128">• 缓存开销: 每层各自维护独立 KV</text>
+  <rect x="46" y="480" width="256" height="24" rx="5" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="174" y="496" font-size="11" font-weight="600" fill="#59636e" text-anchor="middle">百万上下文 Prefill 算力与显存双瓶颈</text>
+
+  <!-- ================= PANEL B: CED Exact Decoder SWA Reconstruction ================= -->
+  <rect x="346" y="70" width="308" height="456" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <rect x="360" y="82" width="24" height="22" rx="6" fill="#b42318"/>
+  <text x="372" y="97" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">B</text>
+  <text x="392" y="98" font-size="13.5" font-weight="700" fill="#911c13">CED 精确 SWA 重建</text>
+  <text x="360" y="117" font-size="11" fill="#59636e">L20 投影全局 KV，但 20 层 SWA 依赖锥扩张</text>
+
+  <!-- Panel B Plot Box -->
+  <rect x="360" y="128" width="280" height="248" rx="8" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+  <!-- Token axis -->
+  <text x="388" y="145" font-size="10.5" fill="#59636e">0</text>
+  <line x1="400" y1="141" x2="614" y2="141" stroke="#59636e" stroke-width="1.2" marker-end="url(#arr-gray)"/>
+  <text x="506" y="138" font-size="10" fill="#59636e" text-anchor="middle">Prompt 序列长度 L</text>
+  <text x="624" y="145" font-size="10.5" font-weight="700" fill="#1c2128" text-anchor="middle">L</text>
+
+  <!-- Layer axis ticks -->
+  <text x="374" y="168" font-size="10" font-weight="600" fill="#1b4b8a" text-anchor="middle">L0</text>
+  <text x="374" y="256" font-size="10" font-weight="700" fill="#911c13" text-anchor="middle">L20</text>
+  <text x="374" y="348" font-size="10" font-weight="600" fill="#5638a3" text-anchor="middle">L39</text>
+
+  <!-- Encoder L0-L19 Full -->
+  <rect x="390" y="154" width="236" height="90" rx="5" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="508" y="191" font-size="12" font-weight="700" fill="#1b4b8a" text-anchor="middle">Encoder L0–L19 (全长 L)</text>
+  <text x="508" y="210" font-size="11" fill="#1b4b8a" text-anchor="middle">~8B 激活 · 生成完整编码特征</text>
+
+  <!-- L20 Global KV Boundary Bar -->
+  <rect x="390" y="247" width="236" height="14" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="508" y="257.5" font-size="9.5" font-weight="700" fill="#0d5e58" text-anchor="middle">L20 单次投影全序列共享全局 KV (C1)</text>
+
+  <!-- Decoder L20-L39: Skipped region + Widening SWA Causal Dependency Cone -->
+  <rect x="390" y="264" width="236" height="88" rx="5" fill="url(#hatch-skip)" stroke="#0f766e" stroke-width="1" stroke-dasharray="4 3"/>
+
+  <!-- Exact SWA Dependency Trapezoid (widest at L20: 2560 tok, narrowing to 128 tok at L39) -->
+  <polygon points="498,264 626,264 626,352 594,352" fill="#fceeed" stroke="#b42318" stroke-width="1.5"/>
+  <!-- Step hints inside cone showing +128 per layer -->
+  <line x1="522" y1="286" x2="626" y2="286" stroke="#e4a59f" stroke-width="1" stroke-dasharray="3 2"/>
+  <line x1="546" y1="308" x2="626" y2="308" stroke="#e4a59f" stroke-width="1" stroke-dasharray="3 2"/>
+  <line x1="570" y1="330" x2="626" y2="330" stroke="#e4a59f" stroke-width="1" stroke-dasharray="3 2"/>
+
+  <!-- Skipped label -->
+  <rect x="397" y="294" width="110" height="36" rx="5" fill="#ffffff" fill-opacity="0.92" stroke="#0f766e" stroke-width="0.9"/>
+  <text x="452" y="310" font-size="10.5" font-weight="700" fill="#0d5e58" text-anchor="middle">跳过前缀计算</text>
+  <text x="452" y="324" font-size="9.5" fill="#59636e" text-anchor="middle">(仅写入 L20 KV)</text>
+
+  <!-- Cone width callout -->
+  <text x="576" y="280" font-size="10.5" font-weight="700" fill="#911c13" text-anchor="middle">2,560 tok</text>
+  <text x="588" y="302" font-size="10" fill="#911c13" text-anchor="middle">+128 / 层</text>
+  <text x="610" y="346" font-size="9.5" font-weight="700" fill="#911c13" text-anchor="middle">128</text>
+
+  <!-- Bottom note inside plot -->
+  <text x="508" y="368" font-size="10.5" font-weight="600" fill="#911c13" text-anchor="middle">精确因果锥宽度 = 20 × 128 = 2,560 tok</text>
+
+  <!-- Panel B Summary Card -->
+  <rect x="360" y="386" width="280" height="128" rx="7" fill="#ffffff" stroke="#e6b8b3" stroke-width="1.1"/>
+  <text x="372" y="406" font-size="12" font-weight="700" fill="#911c13">精确 SWA 重建困境</text>
+  <text x="372" y="426" font-size="11.5" fill="#1c2128">• 逐层展开: L39 需末 128 → L38 需末 256</text>
+  <text x="372" y="446" font-size="11.5" fill="#1c2128">• 累加至 L20 需重放 <tspan font-weight="700" fill="#911c13">20 × 128 = 2,560 tok</tspan></text>
+  <text x="372" y="466" font-size="11.5" fill="#1c2128">• 重放成本 <tspan font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' font-weight="700" fill="#911c13">O(D_dec × W)</tspan> 随深度膨胀</text>
+  <rect x="372" y="480" width="256" height="24" rx="5" fill="#fceeed" stroke="#b42318" stroke-width="1"/>
+  <text x="500" y="496" font-size="11" font-weight="600" fill="#911c13" text-anchor="middle">中短 Prompt 尾部重放占比依然高昂</text>
+
+  <!-- ================= PANEL C: CED + SWA Bounded Replay ================= -->
+  <rect x="672" y="70" width="308" height="456" rx="10" fill="#f6f8fa" stroke="#0f766e" stroke-width="1.4"/>
+  <rect x="686" y="82" width="24" height="22" rx="6" fill="#0f766e"/>
+  <text x="698" y="97" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">C</text>
+  <text x="718" y="98" font-size="13.5" font-weight="700" fill="#0d5e58">CED + SWA Bounded Replay</text>
+  <text x="686" y="117" font-size="11" fill="#0d5e58">矩形截断窗将尾部重放锁死为 O(1) 常数</text>
+
+  <!-- Panel C Plot Box -->
+  <rect x="686" y="128" width="280" height="248" rx="8" fill="#ffffff" stroke="#b8dcd7" stroke-width="1.1"/>
+  <!-- Token axis -->
+  <text x="714" y="145" font-size="10.5" fill="#59636e">0</text>
+  <line x1="726" y1="141" x2="940" y2="141" stroke="#59636e" stroke-width="1.2" marker-end="url(#arr-gray)"/>
+  <text x="832" y="138" font-size="10" fill="#59636e" text-anchor="middle">Prompt 序列长度 L (最高 1M)</text>
+  <text x="950" y="145" font-size="10.5" font-weight="700" fill="#1c2128" text-anchor="middle">L</text>
+
+  <!-- Layer axis ticks -->
+  <text x="700" y="168" font-size="10" font-weight="600" fill="#1b4b8a" text-anchor="middle">L0</text>
+  <text x="700" y="256" font-size="10" font-weight="700" fill="#0d5e58" text-anchor="middle">L20</text>
+  <text x="700" y="348" font-size="10" font-weight="600" fill="#5638a3" text-anchor="middle">L39</text>
+
+  <!-- Encoder L0-L19 Full -->
+  <rect x="716" y="154" width="236" height="90" rx="5" fill="#edf4fc" stroke="#245da6" stroke-width="1.2"/>
+  <text x="834" y="191" font-size="12" font-weight="700" fill="#1b4b8a" text-anchor="middle">Encoder L0–L19 (全长 L)</text>
+  <text x="834" y="210" font-size="11" fill="#1b4b8a" text-anchor="middle">~8B 激活 · 支持前缀缓存持久化</text>
+
+  <!-- L20 Global KV Boundary Bar -->
+  <rect x="716" y="247" width="236" height="14" rx="3" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="834" y="257.5" font-size="9.5" font-weight="700" fill="#0d5e58" text-anchor="middle">L20 单次投影全序列共享全局 KV (C1)</text>
+
+  <!-- Decoder L20-L39: Huge Skipped Region + Thin Constant Rectangle -->
+  <rect x="716" y="264" width="196" height="88" rx="5" fill="url(#hatch-skip)" stroke="#0f766e" stroke-width="1" stroke-dasharray="4 3"/>
+  <rect x="728" y="286" width="172" height="44" rx="5" fill="#ffffff" fill-opacity="0.95" stroke="#0f766e" stroke-width="1"/>
+  <text x="814" y="304" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">完全跳过 Decoder 主体</text>
+  <text x="814" y="321" font-size="10" fill="#59636e" text-anchor="middle">区间 [0, s) 仅写 L20 全局 KV</text>
+
+  <!-- Hard Clamp Wall at s = L - K -->
+  <line x1="914" y1="262" x2="914" y2="355" stroke="#a15c07" stroke-width="2" stroke-dasharray="3 2"/>
+
+  <!-- Constant O(1) Bounded Replay Rectangle -->
+  <rect x="916" y="264" width="36" height="88" rx="3" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.6"/>
+  <text x="934" y="298" font-size="10" font-weight="700" fill="#5638a3" text-anchor="middle">128</text>
+  <text x="934" y="314" font-size="9.5" font-weight="600" fill="#5638a3" text-anchor="middle">(+6)</text>
+  <text x="934" y="330" font-size="9" fill="#5638a3" text-anchor="middle">O(1)</text>
+
+  <!-- Clamp annotation -->
+  <text x="834" y="368" font-size="10.5" font-weight="700" fill="#5638a3" text-anchor="middle">截断壁 s = L−K · 仅重放末尾 128 (+6) tok</text>
+
+  <!-- Panel C Summary Card -->
+  <rect x="686" y="386" width="280" height="128" rx="7" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="698" y="406" font-size="12" font-weight="700" fill="#0d5e58">常数级截断机制与收益</text>
+  <text x="698" y="426" font-size="11" fill="#1c2128">• 位置 i 的 SWA 可见域严格钳位在:</text>
+  <text x="708" y="444" font-size="11.5" font-weight="700" fill="#5638a3" font-family='ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'>[max(s, i − 127), i]</text>
+  <text x="698" y="464" font-size="11" fill="#1c2128">• 重放成本 <tspan font-weight="700" fill="#0d5e58">O(1)</tspan>：与长度 L 及层深 20 无关</text>
+  <rect x="698" y="480" width="256" height="24" rx="5" fill="#e8f6f4" stroke="#0f766e" stroke-width="1"/>
+  <text x="826" y="496" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">Prefill 总算力近乎减半 (~8B 激活)</text>
+
+  <!-- ================= BOTTOM BAND: Encoder SWA Bounded Replay on Prefix Cache Miss ================= -->
+  <rect x="20" y="540" width="960" height="134" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="34" y="559" font-size="11.5" font-weight="700" fill="#854b05" letter-spacing="0.03em">前缀缓存扩展 · ENCODER SWA BOUNDED REPLAY（块 KV 命中但本地 SWA 状态缺失时的 1 块回退机制）</text>
+
+  <!-- Left Visual Sequence Timeline -->
+  <rect x="34" y="568" width="604" height="94" rx="7" fill="#ffffff" stroke="#c7cdd4" stroke-width="1"/>
+
+  <!-- Sequence segments bar (y=579..609) -->
+  <rect x="46" y="579" width="250" height="30" rx="4" fill="#e8f6f4" stroke="#0f766e" stroke-width="1.1"/>
+  <text x="171" y="598" font-size="11" font-weight="700" fill="#0d5e58" text-anchor="middle">前缀命中区 [0, L1−128) · 复用块 KV</text>
+
+  <rect x="300" y="579" width="150" height="30" rx="4" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.3"/>
+  <text x="375" y="598" font-size="11" font-weight="700" fill="#854b05" text-anchor="middle">回退 1 块 (128 tok)</text>
+
+  <rect x="454" y="579" width="116" height="30" rx="4" fill="#edf4fc" stroke="#245da6" stroke-width="1.1"/>
+  <text x="512" y="598" font-size="11" font-weight="700" fill="#1b4b8a" text-anchor="middle">未命中后缀</text>
+
+  <rect x="574" y="579" width="52" height="30" rx="4" fill="#f3effd" stroke="#6d4bc4" stroke-width="1.2"/>
+  <text x="600" y="598" font-size="10" font-weight="700" fill="#5638a3" text-anchor="middle">末134t</text>
+
+  <!-- Position markers under bar -->
+  <text x="46" y="622" font-size="10" fill="#59636e">0</text>
+  <text x="298" y="622" font-size="10" font-weight="700" fill="#854b05" text-anchor="middle">L1−128</text>
+  <text x="452" y="622" font-size="10" font-weight="700" fill="#1b4b8a" text-anchor="middle">L1 (≤ L−134)</text>
+  <text x="626" y="622" font-size="10" font-weight="700" fill="#5638a3" text-anchor="end">L</text>
+
+  <!-- Timeline explanation -->
+  <text x="46" y="639" font-size="10.5" fill="#1c2128">• 命中长度由块 KV 决定 (128 对齐, 上限 L−134)；若 SWA 缺失，回退 1 块 (128 tok) 重建 Encoder SWA</text>
+  <text x="46" y="654" font-size="10.5" font-weight="600" fill="#0d5e58">• 关键不变式: 回退段 Block KV 原样复用、不重算也不覆写；末尾 134 tok (128+6) 同时驱动 Decoder 重放</text>
+
+  <!-- Right Decoupling Takeaways -->
+  <rect x="650" y="568" width="316" height="94" rx="7" fill="#fdf5e6" stroke="#a15c07" stroke-width="1.1"/>
+  <text x="662" y="588" font-size="12" font-weight="700" fill="#854b05">双重 Bounded Replay 的系统解耦</text>
+  <text x="662" y="608" font-size="10.5" fill="#1c2128">• <tspan font-weight="700" fill="#0d5e58">Encoder 侧</tspan>: 长周期块 KV 命中不受易失 SWA 拖累</text>
+  <text x="662" y="628" font-size="10.5" fill="#1c2128">• <tspan font-weight="700" fill="#5638a3">Decoder 侧</tspan>: 后 20 层 SWA 无需持久化，省一半状态</text>
+  <text x="662" y="648" font-size="10.5" fill="#1c2128">• <tspan font-weight="700" fill="#854b05">128 对齐契约</tspan>: 天然对齐 C2 压缩块，免存压缩状态</text>
+</svg>
