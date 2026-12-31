@@ -114,6 +114,8 @@ Publishable Key 设计为浏览器公开使用；真正的访问控制由迁移�
 
 若登录账号不是 GitHub 数字 ID `73994563`，数据库函数会返回 `not_plan_owner`，无法读取或修改私有计划。
 
+> **Supabase 免费版自动暂停**：免费项目在连续 7 天无数据库活动后会被 Supabase 自动暂停（请求可能返回 `540`、CORS/网络错误或超时）。页面对 Supabase 请求设置了 8 秒超时；点击 `Owner sign-in` 检测到服务不可达时，会弹出 `Sync unavailable` 对话框，提示免费项目可能已暂停，并提供直达该项目的 Supabase Dashboard 恢复链接与 **Retry sign-in** 按钮。无本地缓存且不可达时，空态也会提示恢复并允许重试，而不会误报“尚未发布计划”。
+
 ## 5. 验证
 
 测试只依赖 Node 22 与 `package.json` 里的 `jsdom`，不需要 Docker 或 Jekyll 构建。浏览器测试通过 `tests/helpers/dom.js` 直接读取 `plan/index.html` 源文件：

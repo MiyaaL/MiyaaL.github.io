@@ -42,6 +42,10 @@ lang: en
       <p class="eyebrow">TRAINING PLAN</p>
       <h2 data-plan-empty-title>No plan published yet</h2>
       <p data-plan-empty-description>After signing in, enter the cycle dates, bodyweight and the current and goal 1RM for each lift to generate the first training calendar.</p>
+      <div class="plan-empty-actions" data-plan-empty-actions hidden>
+        <button class="plan-button" type="button" data-plan-empty-retry>Retry</button>
+        <a class="plan-button plan-button-primary" data-plan-empty-dashboard href="https://supabase.com/dashboard" target="_blank" rel="noopener noreferrer" hidden>Open Supabase Dashboard</a>
+      </div>
     </section>
 
     <div data-plan-view hidden>
@@ -264,6 +268,24 @@ lang: en
         <button class="plan-text-button plan-danger-link" type="button" data-plan-force-save>Overwrite the server version</button>
         <button class="plan-button" type="button" data-plan-reload>Discard mine and reload</button>
         <button class="plan-button plan-button-primary" type="button" data-plan-merge>Merge and save</button>
+      </div>
+    </dialog>
+
+    <dialog class="plan-dialog plan-sync-dialog" data-plan-sync-dialog aria-labelledby="plan-sync-dialog-title" aria-describedby="plan-sync-dialog-description">
+      <div class="plan-dialog-header">
+        <div>
+          <p class="eyebrow">SYNC UNAVAILABLE</p>
+          <h2 id="plan-sync-dialog-title" data-plan-sync-dialog-title>Supabase may be paused</h2>
+        </div>
+        <button class="plan-icon-button" type="button" data-plan-sync-close aria-label="Close sync notice">×</button>
+      </div>
+      <p id="plan-sync-dialog-description" data-plan-sync-dialog-message></p>
+      <p class="plan-sync-dialog-note" data-plan-sync-dialog-note></p>
+      <p class="plan-sync-dialog-status" data-plan-sync-dialog-status role="status" aria-live="polite"></p>
+      <div class="plan-dialog-actions">
+        <button class="plan-button" type="button" data-plan-sync-dismiss>Close</button>
+        <button class="plan-button" type="button" data-plan-sync-retry>Retry sign-in</button>
+        <a class="plan-button plan-button-primary" data-plan-sync-dashboard href="https://supabase.com/dashboard" target="_blank" rel="noopener noreferrer">Open Supabase Dashboard</a>
       </div>
     </dialog>
   </div>

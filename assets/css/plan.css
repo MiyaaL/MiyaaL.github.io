@@ -106,6 +106,10 @@
   color: var(--plan-danger);
 }
 
+.plan-message[data-kind="offline"] {
+  border-color: var(--warn);
+}
+
 .plan-loading,
 .plan-empty {
   min-height: 340px;
@@ -145,11 +149,23 @@
   letter-spacing: -0.01em;
 }
 
-.plan-empty > p:last-child {
+.plan-empty > p:not(.eyebrow) {
   max-width: 520px;
   margin: 16px auto 0;
   color: var(--text-soft);
   line-height: 1.7;
+}
+
+.plan-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.plan-empty-actions[hidden] {
+  display: none;
 }
 
 .plan-button,
@@ -161,6 +177,9 @@
 }
 
 .plan-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 38px;
   padding: 8px 15px;
   border: 1px solid var(--border-strong);
@@ -169,16 +188,22 @@
   cursor: pointer;
   font-size: 13px;
   font-weight: 500;
+  text-decoration: none;
 }
 
 .plan-button:hover {
   border-color: var(--accent);
   color: var(--accent);
+  text-decoration: none;
 }
 
 .plan-button-primary {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+
+.plan-button[hidden] {
+  display: none;
 }
 
 .plan-button:disabled,
@@ -1395,15 +1420,37 @@
 }
 
 .plan-confirm-dialog,
-.plan-conflict-dialog {
-  width: min(480px, calc(100vw - 36px));
+.plan-conflict-dialog,
+.plan-sync-dialog {
+  width: min(500px, calc(100vw - 36px));
 }
 
 .plan-confirm-dialog > p,
-.plan-conflict-dialog > p {
-  margin: 24px 30px 0;
+.plan-conflict-dialog > p,
+.plan-sync-dialog > p {
+  margin: 20px 30px 0;
   color: var(--text-soft);
   line-height: 1.7;
+}
+
+.plan-sync-dialog-note {
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.plan-sync-dialog-status {
+  margin-top: 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--warn);
+}
+
+.plan-sync-dialog-status:empty {
+  display: none;
+}
+
+.plan-sync-dialog .plan-dialog-actions {
+  flex-wrap: wrap;
 }
 
 @keyframes plan-spin {
@@ -1577,6 +1624,10 @@
   .plan-dialog-actions,
   .plan-form-error {
     padding-inline: 18px;
+  }
+
+  .plan-sync-dialog > p {
+    margin-inline: 18px;
   }
 }
 

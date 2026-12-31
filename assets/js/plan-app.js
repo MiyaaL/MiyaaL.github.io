@@ -19,6 +19,9 @@
     message: app.querySelector("[data-plan-message]"),
     emptyTitle: app.querySelector("[data-plan-empty-title]"),
     emptyDescription: app.querySelector("[data-plan-empty-description]"),
+    emptyActions: app.querySelector("[data-plan-empty-actions]"),
+    emptyRetry: app.querySelector("[data-plan-empty-retry]"),
+    emptyDashboard: app.querySelector("[data-plan-empty-dashboard]"),
     syncState: document.querySelector("[data-plan-sync-state]"),
     auth: document.querySelector("[data-plan-auth]"),
     title: app.querySelector("[data-plan-title]"),
@@ -73,7 +76,14 @@
     moveConfirmMessage: app.querySelector("[data-plan-move-confirm-message]"),
     moveConfirmButton: app.querySelector("[data-plan-confirm-move]"),
     conflict: app.querySelector("[data-plan-conflict]"),
-    conflictMessage: app.querySelector("[data-plan-conflict-message]")
+    conflictMessage: app.querySelector("[data-plan-conflict-message]"),
+    syncDialog: app.querySelector("[data-plan-sync-dialog]"),
+    syncDialogTitle: app.querySelector("[data-plan-sync-dialog-title]"),
+    syncDialogMessage: app.querySelector("[data-plan-sync-dialog-message]"),
+    syncDialogNote: app.querySelector("[data-plan-sync-dialog-note]"),
+    syncDialogStatus: app.querySelector("[data-plan-sync-dialog-status]"),
+    syncDialogDashboard: app.querySelector("[data-plan-sync-dashboard]"),
+    syncDialogRetry: app.querySelector("[data-plan-sync-retry]")
   };
   var config = {
     url: app.dataset.supabaseUrl || "",
@@ -81,6 +91,9 @@
     redirectTo: window.location.origin + "/plan/"
   };
   var store = window.PlanStore.createSupabaseAdapter(config);
+  var supabaseDashboardUrl = typeof window.PlanStore.dashboardUrl === "function"
+    ? window.PlanStore.dashboardUrl(config.url)
+    : "https://supabase.com/dashboard";
   var holidayCalendars = [];
   var privateState = null;
   var ownerLoadPromise = null;
@@ -88,6 +101,8 @@
   var previewState = null;
   var isOwner = false;
   var isOffline = false;
+  var lastSyncError = null;
+  var authPending = false;
   var ALL_CYCLES = "all";
   var viewingChartArchive = -1;
   var allCyclePlans = null;
@@ -169,6 +184,92 @@
     }
   }
 
+  function supabaseHost() {
+    try {
+      return config.url ? new URL(config.url).host : "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function classifySyncFailure(error) {
+    var normalized = error && typeof window.PlanStore.normalizeError === "function"
+      ? window.PlanStore.normalizeError(error)
+      : error;
+    var code = normalized && normalized.code ? normalized.code : "";
+    if (code === "supabase_paused") {
+      return "paused";
+    }
+    if (code === "browser_offline" || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+      return "browser_offline";
+    }
+    return "unreachable";
+  }
+
+  function syncUnavailableCopy(reason) {
+    var host = supabaseHost();
+    var hostLabel = host ? " (" + host + ")" : "";
+    if (reason === "paused") {
+      return {
+        title: "Supabase project is paused",
+        message: "The Supabase project" + hostLabel + " returned a paused status (HTTP 540), so sign-in and syncing are unavailable until it is restored.",
+        note: "Open the Supabase Dashboard, click Resume project (or Restore), wait about a minute for the database to start, then retry sign-in.",
+        toast: "The sync service is unavailable because the Supabase project is paused. Resume it in the Supabase Dashboard.",
+        cachedToast: "The sync service is unavailable (Supabase project is paused); showing the last cached public plan."
+      };
+    }
+    if (reason === "browser_offline") {
+      return {
+        title: "You appear to be offline",
+        message: "Your browser is offline, so the sync service cannot be reached right now.",
+        note: "Reconnect to the internet, then retry sign-in.",
+        toast: "The sync service is unavailable while your browser is offline.",
+        cachedToast: "The network is unavailable; showing the last cached public plan."
+      };
+    }
+    return {
+      title: "Supabase may be paused",
+      message: "Could not reach the sync service" + hostLabel + ". Free-tier Supabase projects pause automatically after 7 days of inactivity, which blocks sign-in and syncing.",
+      note: "Open the Supabase Dashboard, click Resume project (or Restore) if it is paused, wait about a minute for the database to start, then retry sign-in.",
+      toast: "The sync service is unavailable — the Supabase project may be paused. Open the Supabase Dashboard to resume it.",
+      cachedToast: "The sync service is unavailable (Supabase may be paused); showing the last cached public plan."
+    };
+  }
+
+  function syncAuthButton() {
+    dom.auth.hidden = isOwner;
+    dom.auth.disabled = authPending;
+    dom.auth.setAttribute("aria-busy", authPending ? "true" : "false");
+    dom.auth.textContent = authPending
+      ? "Checking…"
+      : (store.configured ? "Owner sign-in" : "Sync not configured");
+  }
+
+  function openSyncDialog(reason, statusText) {
+    if (!dom.syncDialog) {
+      return;
+    }
+    var copy = syncUnavailableCopy(reason);
+    dom.syncDialogTitle.textContent = copy.title;
+    dom.syncDialogMessage.textContent = copy.message;
+    dom.syncDialogNote.textContent = copy.note;
+    dom.syncDialogStatus.textContent = statusText || "";
+    dom.syncDialogDashboard.href = supabaseDashboardUrl;
+    var showDashboard = reason !== "browser_offline";
+    dom.syncDialogDashboard.hidden = !showDashboard;
+    dom.syncDialogDashboard.classList.toggle("plan-button-primary", showDashboard);
+    dom.syncDialogRetry.classList.toggle("plan-button-primary", !showDashboard);
+    if (!dom.syncDialog.open) {
+      dom.syncDialog.showModal();
+    }
+  }
+
+  function closeSyncDialog() {
+    if (dom.syncDialog && dom.syncDialog.open) {
+      dom.syncDialog.close();
+    }
+  }
+
   function setSyncState() {
     if (!store.configured) {
       dom.syncState.textContent = "Sync not configured";
@@ -232,6 +333,7 @@
     viewingChartArchive = -1;
     var result = await store.loadPublic();
     isOffline = result.offline;
+    lastSyncError = result.offline ? (result.error || lastSyncError) : null;
     publicSnapshot = result.record ? result.record.snapshot : null;
     if (result.record && publicSnapshot) {
       publicSnapshot.version = Number(result.record.version || publicSnapshot.version || 0);
@@ -241,7 +343,8 @@
     await ensureHolidayYears(publicSnapshot && publicSnapshot.cycle);
     render();
     if (result.error) {
-      showMessage("The network is unavailable; showing the last cached public plan.", "offline");
+      var reason = classifySyncFailure(result.error);
+      showMessage(syncUnavailableCopy(reason).cachedToast, "offline");
     }
   }
 
@@ -267,6 +370,7 @@
       privateState = core.adoptFeedbackProgram(privateState, todayInShanghai());
       isOwner = true;
       isOffline = false;
+      lastSyncError = null;
       publicSnapshot = null;
       previewState = null;
       viewingChartArchive = -1;
@@ -286,7 +390,7 @@
     }
   }
 
-  async function initialize() {
+  async function loadInitialPlan() {
     setLoading(true);
     await ensureHolidayYears(null);
 
@@ -305,13 +409,30 @@
       }
     } catch (error) {
       setLoading(false);
-      showMessage("The plan could not be loaded: " + error.message, "error");
+      lastSyncError = error;
       try {
         await loadPublicPlan();
-      } catch (_) {
+      } catch (publicError) {
+        lastSyncError = publicError || error;
         isOffline = true;
+        var normalized = typeof window.PlanStore.normalizeError === "function"
+          ? window.PlanStore.normalizeError(lastSyncError)
+          : lastSyncError;
+        var code = normalized && normalized.code ? normalized.code : "";
+        if (code === "supabase_paused" || code === "supabase_unreachable" || code === "browser_offline") {
+          showMessage(syncUnavailableCopy(classifySyncFailure(normalized)).toast, "offline");
+        } else {
+          showMessage("The plan could not be loaded: " + error.message, "error");
+        }
         renderEmpty();
       }
+    }
+  }
+
+  async function initialize() {
+    await loadInitialPlan();
+    if (!store.configured) {
+      return;
     }
 
     store.onAuthChange(function (event, session) {
@@ -332,12 +453,31 @@
     setLoading(false);
     dom.empty.hidden = false;
     dom.view.hidden = true;
-    dom.emptyTitle.textContent = "No plan published yet";
-    dom.emptyDescription.textContent = "After signing in, enter the cycle dates, bodyweight and the current and " +
-      "goal 1RM for each lift to generate the first training calendar.";
+    if (isOffline && store.configured) {
+      var reason = classifySyncFailure(lastSyncError);
+      var copy = syncUnavailableCopy(reason);
+      dom.emptyTitle.textContent = copy.title;
+      dom.emptyDescription.textContent = copy.message + " " + copy.note;
+      if (dom.emptyActions) {
+        dom.emptyActions.hidden = false;
+      }
+      if (dom.emptyDashboard) {
+        dom.emptyDashboard.href = supabaseDashboardUrl;
+        dom.emptyDashboard.hidden = reason === "browser_offline";
+      }
+      if (dom.emptyRetry) {
+        dom.emptyRetry.classList.toggle("plan-button-primary", reason === "browser_offline");
+      }
+    } else {
+      dom.emptyTitle.textContent = "No plan published yet";
+      dom.emptyDescription.textContent = "After signing in, enter the cycle dates, bodyweight and the current and " +
+        "goal 1RM for each lift to generate the first training calendar.";
+      if (dom.emptyActions) {
+        dom.emptyActions.hidden = true;
+      }
+    }
     setSyncState();
-    dom.auth.hidden = false;
-    dom.auth.textContent = store.configured ? "Owner sign-in" : "Sync not configured";
+    syncAuthButton();
   }
 
   // The plan on screen. It is built once per render() and read from here by
@@ -470,8 +610,7 @@
 
     dom.empty.hidden = true;
     dom.view.hidden = false;
-    dom.auth.hidden = isOwner;
-    dom.auth.textContent = store.configured ? "Owner sign-in" : "Sync not configured";
+    syncAuthButton();
     dom.ownerActions.hidden = !isOwner || isOffline;
     dom.exportJson.hidden = !isOwner;
     dom.review.hidden = !reviewAvailable();
@@ -1625,7 +1764,14 @@
         dom.conflict.showModal();
         return "conflict";
       }
-      showMessage("Saving failed; the plan was not changed: " + error.message, "error");
+      var normalized = typeof window.PlanStore.normalizeError === "function"
+        ? window.PlanStore.normalizeError(error)
+        : error;
+      if (normalized && (normalized.code === "supabase_paused" || normalized.code === "supabase_unreachable")) {
+        showMessage("Saving failed — the sync service is unavailable (Supabase may be paused); the plan was not changed.", "error");
+      } else {
+        showMessage("Saving failed; the plan was not changed: " + error.message, "error");
+      }
       return false;
     } finally {
       savePending = false;
@@ -2106,30 +2252,78 @@
     );
   }
 
-  dom.auth.addEventListener("click", async function () {
+  async function attemptOwnerSignIn(fromDialog) {
     if (!store.configured) {
       showMessage("Set the Supabase URL and publishable key in _config.yml first.", "notice");
       return;
     }
-    dom.auth.disabled = true;
+    if (authPending) {
+      return;
+    }
+    authPending = true;
+    syncAuthButton();
+    if (fromDialog && dom.syncDialogRetry) {
+      dom.syncDialogRetry.disabled = true;
+      dom.syncDialogStatus.textContent = "Checking Supabase…";
+    }
     try {
       var availability;
+      var checkError = null;
       try {
         availability = await store.loadPublic();
-      } catch (_) {
+      } catch (error) {
         availability = null;
+        checkError = error;
       }
       if (!availability || availability.offline) {
-        showMessage("The sync service is unavailable, so sign-in is not possible right now.", "offline");
+        lastSyncError = (availability && availability.error) || checkError || lastSyncError;
+        isOffline = true;
+        setSyncState();
+        var reason = classifySyncFailure(lastSyncError);
+        var copy = syncUnavailableCopy(reason);
+        showMessage(copy.toast, "offline");
+        openSyncDialog(
+          reason,
+          fromDialog
+            ? (reason === "browser_offline"
+              ? "Still offline. Reconnect to the internet and try again."
+              : "Still unreachable — if you just resumed the project, wait a minute and try again.")
+            : ""
+        );
         return;
       }
+      lastSyncError = null;
+      isOffline = false;
+      setSyncState();
+      closeSyncDialog();
       await store.signIn();
     } catch (error) {
       showMessage("GitHub sign-in failed: " + error.message, "error");
     } finally {
-      dom.auth.disabled = false;
+      authPending = false;
+      syncAuthButton();
+      if (dom.syncDialogRetry) {
+        dom.syncDialogRetry.disabled = false;
+      }
     }
+  }
+
+  dom.auth.addEventListener("click", function () {
+    attemptOwnerSignIn(false);
   });
+  if (dom.syncDialogRetry) {
+    dom.syncDialogRetry.addEventListener("click", function () {
+      attemptOwnerSignIn(true);
+    });
+  }
+  app.querySelectorAll("[data-plan-sync-close], [data-plan-sync-dismiss]").forEach(function (button) {
+    button.addEventListener("click", closeSyncDialog);
+  });
+  if (dom.emptyRetry) {
+    dom.emptyRetry.addEventListener("click", function () {
+      loadInitialPlan();
+    });
+  }
   dom.updateBodyweight.addEventListener("click", openBodyweightDialog);
   dom.edit.addEventListener("click", function () { openSettings(false); });
   dom.newCycle.addEventListener("click", function () { openSettings(true); });
@@ -2405,6 +2599,7 @@
   });
   window.addEventListener("offline", function () {
     isOffline = true;
+    lastSyncError = { code: "browser_offline", message: "Browser offline" };
     render();
     showMessage("The network dropped; the plan is read-only until it returns.", "offline");
   });
@@ -2414,7 +2609,9 @@
     }
     var reload = isOwner ? loadOwnerPlan : loadPublicPlan;
     reload().then(function () {
-      showMessage("The network is back and the plan was reloaded.", "success");
+      if (!isOffline) {
+        showMessage("The network is back and the plan was reloaded.", "success");
+      }
     }).catch(function (error) {
       showMessage("The plan could not be reloaded: " + error.message, "error");
     });
